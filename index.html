@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MyGarage</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f4,#12171c);--sf:light-dark(#fff,#1b2229);--ink:light-dark(#1b2733,#e6ebf0);--mut:light-dark(#596570,#93a0ad);--line:light-dark(#d9dfe5,#2b353f);--ac:light-dark(#2f5d8a,#7fb0de);--acink:light-dark(#fff,#0d1721);--red:light-dark(#c62828,#ff7b7b);--redbg:light-dark(#fdeaea,#3a1f22);--ok:light-dark(#17663a,#72d69a);--warn:light-dark(#8a5300,#ffc35c)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "IBM Plex Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;padding-top:env(safe-area-inset-top)}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{max-width:640px;margin:0 auto;padding:0 16px calc(144px + env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:16px 0}
+h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
+#who{display:block;color:var(--mut);font-size:.85rem;overflow-wrap:anywhere}
+.row,.acts{display:flex;gap:8px;flex-wrap:wrap}
+.ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-height:44px;cursor:pointer;color:var(--mut)}
+.btn{background:var(--ac);color:var(--acink);border:0;border-radius:10px;padding:12px 16px;font-weight:600;cursor:pointer;min-height:44px}
+.btn.sec{background:none;border:1px solid var(--line);color:var(--ink)}
+.btn.danger{background:none;border:1px solid var(--red);color:var(--red)}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.card{display:block;width:100%;text-align:left;background:var(--sf);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:8px}
+button.card{cursor:pointer}
+.card span{display:block;overflow-wrap:anywhere}
+.d{font-weight:600}
+.t{color:var(--mut);font-size:.9rem}
+.due{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:12px;margin-top:12px}
+.due div{border-top:3px solid;padding-top:4px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--red)}
+.state{text-align:center;color:var(--mut);padding:40px 16px}
+.banner{background:var(--sf);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:12px}
+.banner:empty{display:none}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--sf);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);display:flex;justify-content:center}
+nav .in{display:flex;width:100%;max-width:640px}
+nav button{flex:1;background:none;border:0;padding:14px 0;cursor:pointer;color:var(--mut);font-weight:500}
+nav button[aria-current=page]{color:var(--ac);box-shadow:inset 0 2px 0 var(--ac)}
+.fab{position:fixed;right:16px;bottom:calc(72px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;font-size:1.75rem;line-height:1;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+label{display:block;font-size:.9rem;color:var(--mut);margin:12px 0 4px}
+input,select,textarea{display:block;width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:44px;margin-top:4px}
+input:user-invalid,select:user-invalid{border-color:var(--red)}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--sf);color:var(--ink);width:min(520px,calc(100% - 24px));padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.5)}
+h2{margin:0 0 4px;font-size:1.2rem}
+.acts{margin-top:20px}
+.acts .btn{flex:1}
+.auth{max-width:380px;margin:8vh auto 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="app">
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<div id="status" class="banner" role="status" aria-live="polite"></div>
+<main id="main"></main>
+</div>
+<button class="btn fab" id="add" type="button" hidden>+</button>
+<nav id="tabs" aria-label="Sezioni" hidden><div class="in"><button type="button" data-v="dashboard">Riepilogo</button><button type="button" data-v="auto">Auto</button><button type="button" data-v="interventi">Interventi</button><button type="button" data-v="pagamenti">Pagamenti</button></div></nav>
+<dialog id="dialog" aria-labelledby="dtitle"></dialog>
+<noscript>Abilita JavaScript per usare MyGarage.</noscript>
+<script id="vault" type="application/json">null</script>
+<script>
+"use strict";
+const SOURCE = document.documentElement.outerHTML;
+const VAULT = JSON.parse(document.getElementById("vault").textContent);
+const $ = id => document.getElementById(id);
+const h = (tag, props = {}, ...kids) => {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...kids.flat().filter(k => k !== null && k !== false));
+  return el;
+};
+const store = (s, k, v) => {
+  try {
+    if (v === undefined) return window[s].getItem(k);
+    v === null ? window[s].removeItem(k) : window[s].setItem(k, v);
+  } catch { return null; }
+};
+
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const TODAY = iso(new Date());
+const itDate = s => s.split("-").reverse().join("/");
+const euro = n => new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(n);
+const num = n => new Intl.NumberFormat("it-IT").format(n);
+const nextRevision = s => {
+  const [y, m] = s.split("-").map(Number);
+  return iso(new Date(y + 2, m, 0));
+};
+const nextTax = s => {
+  const [y, m, d] = s.split("-").map(Number);
+  const next = new Date(y + 1, m - 1, d);
+  return iso(next.getMonth() === m - 1 ? next : new Date(y + 1, m, 0));
+};
+
+const FUELS = ["benzina", "gasolio", "gpl", "metano", "hybrid", "full electric"];
+const TYPES = ["bollo", "assicurazione", "revisione"];
+const EURO_CLASSES = ["", ...Array.from({ length: 7 }, (_, i) => `Euro ${i}`)];
+const NEW_COLUMNS = ["classe_euro", "pneumatici", "targa"];
+const specs = r => [r.classe_euro, r.pneumatici && `Pneumatici ${r.pneumatici}`].filter(Boolean).join(", ");
+const money = { type: "number", min: 0, step: "0.01", required: true };
+const past = { type: "date", max: TODAY, required: true };
+const due = { type: "date", required: true };
+const text = { type: "text", required: true, pattern: ".*\\S.*", maxLength: 80 };
+
+const ENTITIES = {
+  auto: {
+    title: "Auto", add: "Aggiungi auto", order: "marca, modello",
+    fields: [
+      ["marca", "Marca", text], ["modello", "Modello", text],
+      ["targa", "Targa", { type: "text", maxLength: 10, upper: true }],
+      ["alimentazione", "Alimentazione", { options: FUELS }],
+      ["cilindrata", "Cilindrata (cc)", { type: "number", min: 0, max: 10000, step: 1 }],
+      ["kw", "Potenza (kW)", { type: "number", min: 1, max: 2000, step: "0.1", required: true }],
+      ["classe_euro", "Classe emissioni", { options: EURO_CLASSES, optional: true }],
+      ["pneumatici", "Dimensioni pneumatici", { type: "text", maxLength: 60, placeholder: "205/55 R16 91V" }],
+      ["anno", "Anno di acquisto", { type: "number", min: 1900, max: new Date().getFullYear(), step: 1, required: true }],
+      ["prezzo", "Prezzo di acquisto (€)", money],
+      ["bollo", "Scadenza bollo", due], ["revisione", "Scadenza revisione", due],
+      ["assicurazione", "Scadenza assicurazione", due]
+    ],
+    head: r => `${r.marca} ${r.modello} ${r.targa ? ` - ${r.targa}` : ""}`,
+    info: r => [
+      [r.alimentazione, r.cilindrata === null ? null : `${num(r.cilindrata)} cc`, `${num(r.kw)} kW`].filter(Boolean).join(", "),
+      specs(r),
+      `Acquistata nel ${r.anno} a ${euro(r.prezzo)}`
+    ]
+  },
+  interventi: {
+    title: "Interventi", add: "Registra intervento", order: "data DESC, id DESC",
+    fields: [
+      ["auto_id", "Auto", { car: true }], ["meccanico", "Meccanico", text], ["data", "Data", past],
+      ["km", "Km", { type: "number", min: 0, max: 5000000, step: 1, required: true }],
+      ["note", "Note", { area: true, maxLength: 1000 }],
+      ["ricambi", "Costo ricambi (€)", money], ["manodopera", "Costo manodopera (€)", money]
+    ],
+    head: r => `${carName(r.auto_id)}, ${itDate(r.data)}`,
+    info: r => [
+      `${r.meccanico}, ${num(r.km)} km`,
+      `Ricambi ${euro(r.ricambi)}, manodopera ${euro(r.manodopera)}, totale ${euro(r.ricambi + r.manodopera)}`,
+      r.note
+    ]
+  },
+  pagamenti: {
+    title: "Pagamenti", add: "Registra pagamento", order: "data DESC, id DESC",
+    fields: [
+      ["auto_id", "Auto", { car: true }], ["data", "Data", past],
+      ["tipo", "Tipologia", { options: TYPES }], ["importo", "Importo (€)", money]
+    ],
+    head: r => `${carName(r.auto_id)}, ${r.tipo}`,
+    info: r => [`${itDate(r.data)}, ${euro(r.importo)}`]
+  }
+};
+
+const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS auto(id INTEGER PRIMARY KEY, marca TEXT NOT NULL, modello TEXT NOT NULL, alimentazione TEXT NOT NULL, cilindrata INTEGER, kw REAL NOT NULL, anno INTEGER NOT NULL, prezzo REAL NOT NULL, bollo TEXT NOT NULL, revisione TEXT NOT NULL, assicurazione TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS interventi(id INTEGER PRIMARY KEY, auto_id INTEGER NOT NULL, meccanico TEXT NOT NULL, data TEXT NOT NULL, km INTEGER NOT NULL, note TEXT, ricambi REAL NOT NULL, manodopera REAL NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS pagamenti(id INTEGER PRIMARY KEY, auto_id INTEGER NOT NULL, data TEXT NOT NULL, tipo TEXT NOT NULL, importo REAL NOT NULL)"
+];
+
+let db = null, data = { auto: [], interventi: [], pagamenti: [] }, view = "dashboard";
+const carName = id => {
+  const c = data.auto.find(a => a.id === id);
+  return c ? ENTITIES.auto.head(c) : "Auto rimossa";
+};
+
+const arg = v => v === null ? { type: "null" }
+  : typeof v !== "number" ? { type: "text", value: v }
+  : Number.isInteger(v) ? { type: "integer", value: String(v) }
+  : { type: "float", value: v };
+const stmt = ([sql, args = []]) => ({ sql, args: args.map(arg) });
+
+async function pipeline(requests) {
+  let res;
+  try {
+    res = await fetch(`${db.url}/v2/pipeline`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${db.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ requests: [...requests, { type: "close" }] }),
+      signal: AbortSignal.timeout(15000)
+    });
+  } catch {
+    throw new Error("Errore di rete: controlla la connessione e l’URL del database, poi riprova.");
+  }
+  if (res.status === 401 || res.status === 403) throw new Error("Token non valido o scaduto: riconfigura l’app.");
+  if (!res.ok) throw new Error(`Il database ha risposto con errore ${res.status}. Riprova.`);
+  const { results } = await res.json();
+  const failed = results.find(r => r.type === "error");
+  if (failed) throw new Error(failed.error.message);
+  return results.map(r => r.response.result);
+}
+
+async function transaction(list) {
+  const steps = [{ stmt: stmt(["BEGIN"]) }];
+  [...list, ["COMMIT"]].forEach((s, i) => steps.push({ stmt: stmt(s), condition: { type: "ok", step: i } }));
+  steps.push({ stmt: stmt(["ROLLBACK"]), condition: { type: "not", cond: { type: "ok", step: steps.length - 1 } } });
+  const [result] = await pipeline([{ type: "batch", batch: { steps } }]);
+  const error = result.step_errors.find(Boolean);
+  if (error) throw new Error(error.message);
+}
+
+async function migrate() {
+  const [info] = await pipeline([{ type: "execute", stmt: stmt(["PRAGMA table_info(auto)"]) }]);
+  const present = info.rows.map(row => row[1].value);
+  const missing = NEW_COLUMNS.filter(c => !present.includes(c));
+  if (missing.length) await transaction(missing.map(c => [`ALTER TABLE auto ADD COLUMN ${c} TEXT`]));
+}
+
+async function load() {
+  await migrate();
+  const names = Object.keys(ENTITIES);
+  const results = await pipeline(names.map(t => ({ type: "execute", stmt: stmt([`SELECT * FROM ${t} ORDER BY ${ENTITIES[t].order}`]) })));
+  names.forEach((t, i) => {
+    const { cols, rows } = results[i];
+    data[t] = rows.map(row => Object.fromEntries(row.map((c, j) =>
+      [cols[j].name, c.type === "null" ? null : c.type === "text" ? c.value : Number(c.value)])));
+  });
+}
+
+async function refresh() {
+  $("status").textContent = "Caricamento…";
+  $("main").setAttribute("aria-busy", "true");
+  try {
+    await load();
+    $("status").textContent = "";
+    render();
+  } catch (e) {
+    $("status").replaceChildren(h("span", { className: "bad" }, e.message), " ",
+      h("button", { type: "button", className: "ghost", onclick: refresh }, "Riprova"));
+  } finally {
+    $("main").removeAttribute("aria-busy");
+  }
+}
+
+function deadline(label, date) {
+  const days = Math.round((Date.parse(date) - Date.parse(TODAY)) / 864e5);
+  const [cls, msg] = days < 0 ? ["bad", `Scaduta da ${-days} gg`]
+    : days === 0 ? ["warn", "Scade oggi"]
+    : [days <= 30 ? "warn" : "ok", `Tra ${days} gg`];
+  return h("div", { className: cls }, h("span", {}, `${label} ${itDate(date)}`), h("strong", {}, msg));
+}
+
+const empty = message => h("div", { className: "state" }, message);
+const target = () => view === "dashboard" || !data.auto.length ? "auto" : view;
+const line = (cls, content) => h("span", { className: cls }, content);
+
+function dashboard() {
+  if (!data.auto.length) return empty("Il garage è vuoto. Tocca + per aggiungere un’auto.");
+  return data.auto.map(car => {
+    const last = data.interventi.find(i => i.auto_id === car.id);
+    return h("div", { className: "card" },
+      line("d", ENTITIES.auto.head(car)),
+      line("t", last ? `Ultimo intervento: ${num(last.km)} km, il ${itDate(last.data)}` : "Nessun intervento registrato"),
+      specs(car) && line("t", specs(car)),
+      h("div", { className: "due" }, TYPES.map(t => deadline(t[0].toUpperCase() + t.slice(1), car[t]))));
+  });
+}
+
+function list(name) {
+  const e = ENTITIES[name];
+  if (name !== "auto" && !data.auto.length) return empty("Prima serve almeno un’auto. Tocca + per aggiungerla.");
+  if (!data[name].length) return empty(`Nessun elemento in ${e.title}. Tocca + per aggiungerne uno.`);
+  return data[name].map(r => h("button", { type: "button", className: "card", onclick: () => edit(name, r) },
+    line("d", e.head(r)), e.info(r).filter(Boolean).map(t => line("t", t))));
+}
+
+function render() {
+  document.querySelectorAll("#tabs button").forEach(b => b.dataset.v === view
+    ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  $("add").ariaLabel = ENTITIES[target()].add;
+  $("main").replaceChildren(...[view === "dashboard" ? dashboard() : list(view)].flat());
+}
+
+async function remove(name, row) {
+  const children = name === "auto" ? ["interventi", "pagamenti"].map(t => [`DELETE FROM ${t} WHERE auto_id=?`, [row.id]]) : [];
+  await transaction([...children, [`DELETE FROM ${name} WHERE id=?`, [row.id]]]);
+}
+
+function control(name, o, value) {
+  let el;
+  if (o.options || o.car) {
+    const opts = o.car ? data.auto.map(a => [a.id, ENTITIES.auto.head(a)]) : o.options.map(v => [v, v]);
+    el = h("select", { name, required: !o.optional }, opts.map(([v, t]) => h("option", { value: v }, t || "Non indicata")));
+    if (value !== undefined) el.value = value ?? "";
+  } else {
+    const { area, ...props } = o;
+    el = h(area ? "textarea" : "input", { name });
+    Object.entries(props).forEach(([k, v]) => k === "type" || k === "step" || k === "pattern" || k === "max" || k === "min"
+      ? el.setAttribute(k, v) : el[k] = v);
+    el.value = value ?? "";
+  }
+  return el;
+}
+
+function edit(name, row) {
+  const e = ENTITIES[name], dialog = $("dialog");
+  const inputs = e.fields.map(([key, , o]) => control(key, o, row?.[key]));
+  const by = Object.fromEntries(inputs.map(i => [i.name, i]));
+  const error = h("p", { className: "bad", role: "alert" });
+  const save = h("button", { className: "btn" }, "Salva");
+  const form = h("form", {},
+    h("h2", { id: "dtitle" }, row ? `Modifica ${e.head(row)}` : e.add),
+    e.fields.map(([, label], i) => h("label", {}, label, inputs[i])));
+
+  if (name === "auto") {
+    const sync = () => {
+      const electric = by.alimentazione.value === "full electric";
+      by.cilindrata.disabled = electric;
+      by.cilindrata.required = !electric;
+      if (electric) by.cilindrata.value = "";
+    };
+    by.alimentazione.onchange = sync;
+    sync();
+  }
+
+  let next = null;
+  if (name === "pagamenti" && !row) {
+    next = h("input", { type: "date" });
+    const caption = h("span");
+    const box = h("label", {}, caption, next);
+    const sync = () => {
+      const tipo = by.tipo.value, manual = tipo === "assicurazione";
+      const car = data.auto.find(a => a.id === Number(by.auto_id.value));
+      next.readOnly = !manual;
+      next.required = manual;
+      next.min = manual ? by.data.value : "";
+      caption.textContent = `Nuova scadenza ${tipo}`;
+      next.value = manual ? "" : tipo === "bollo" ? nextTax(car.bollo)
+        : by.data.value ? nextRevision(by.data.value) : "";
+    };
+    by.tipo.onchange = by.auto_id.onchange = sync;
+    by.data.onchange = () => {
+      if (by.tipo.value === "assicurazione") next.min = by.data.value;
+      else sync();
+    };
+    by.data.value = TODAY;
+    sync();
+    form.append(box);
+  }
+
+  if (name === "interventi") {
+    const total = h("input", { readOnly: true, inputMode: "none" });
+    const sync = () => total.value = euro(Number(by.ricambi.value) + Number(by.manodopera.value));
+    by.ricambi.oninput = by.manodopera.oninput = sync;
+    sync();
+    form.append(h("label", {}, "Totale", total));
+  }
+
+  const del = row && h("button", { type: "button", className: "btn danger" }, "Elimina");
+  if (del) del.onclick = async () => {
+    if (!del.dataset.armed) {
+      del.dataset.armed = "1";
+      del.textContent = name === "auto" ? "Conferma: elimina anche interventi e pagamenti" : "Conferma eliminazione";
+      return;
+    }
+    del.disabled = true;
+    try {
+      await remove(name, row);
+      dialog.close();
+      await refresh();
+    } catch (x) {
+      error.textContent = x.message;
+      del.disabled = false;
+    }
+  };
+
+  form.append(error, h("div", { className: "acts" }, save,
+    h("button", { type: "button", className: "btn sec", onclick: () => dialog.close() }, "Annulla"), del || null));
+
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const values = e.fields.map(([key, , o]) => {
+      const v = by[key].value.trim();
+      if (v === "") return null;
+      if (o.upper) return v.toUpperCase().replace(/\s+/g, "");
+      return o.type === "number" || o.car ? Number(v) : v;
+    });
+    const keys = e.fields.map(f => f[0]);
+    const main = row
+      ? [`UPDATE ${name} SET ${keys.map(k => `${k}=?`)} WHERE id=?`, [...values, row.id]]
+      : [`INSERT INTO ${name}(${keys}) VALUES(${keys.map(() => "?")})`, values];
+    const update = next?.value ? [[`UPDATE auto SET ${by.tipo.value}=? WHERE id=?`, [next.value, Number(by.auto_id.value)]]] : [];
+    save.disabled = true;
+    save.textContent = "Salvataggio…";
+    error.textContent = "";
+    try {
+      await transaction([main, ...update]);
+      dialog.close();
+      await refresh();
+    } catch (x) {
+      error.textContent = x.message;
+      save.disabled = false;
+      save.textContent = "Salva";
+    }
+  };
+  dialog.replaceChildren(form);
+  dialog.showModal();
+}
+
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const encode = s => new TextEncoder().encode(s);
+
+async function cipher(user, password, salt, iv) {
+  const base = await crypto.subtle.importKey("raw", encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  return [{ name: "AES-GCM", iv, additionalData: encode(user.trim().toLowerCase()) }, key];
+}
+
+function download(vault) {
+  const doc = new DOMParser().parseFromString(SOURCE, "text/html");
+  doc.getElementById("vault").textContent = JSON.stringify(vault);
+  const url = URL.createObjectURL(new Blob(["<!DOCTYPE html>\n", doc.documentElement.outerHTML], { type: "text/html" }));
+  h("a", { href: url, download: "index.html" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function start() {
+  $("logout").hidden = $("tabs").hidden = $("add").hidden = false;
+  $("who").textContent = db.user;
+  await refresh();
+}
+
+function auth() {
+  const setup = !VAULT;
+  const field = (label, props) => {
+    const input = h("input", { required: true, ...props });
+    return [h("label", {}, label, input), input];
+  };
+  const [urlBox, url] = field("URL del database", { placeholder: "libsql://nome-utente.turso.io", pattern: "(libsql|https)://.+" });
+  const [tokenBox, token] = field("Token del database", { type: "password", autocomplete: "off" });
+  const [userBox, user] = field("Utente", { autocomplete: "username" });
+  const [passBox, pass] = field(setup ? "Password (almeno 12 caratteri)" : "Password",
+    { type: "password", autocomplete: setup ? "new-password" : "current-password", minLength: setup ? 12 : 1 });
+  const [againBox, again] = field("Ripeti password", { type: "password", autocomplete: "new-password" });
+  const error = h("p", { className: "bad", role: "alert" });
+  const button = h("button", { className: "btn" }, setup ? "Configura e scarica" : "Accedi");
+  const form = h("form", { className: "auth card" }, h("h2", {}, setup ? "Prima configurazione" : "Accedi"),
+    setup ? [urlBox, tokenBox] : null, userBox, passBox, setup ? againBox : null, error, button);
+  again.oninput = pass.oninput = () => again.setCustomValidity(setup && again.value !== pass.value ? "Le password non coincidono" : "");
+
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    button.disabled = true;
+    error.textContent = "";
+    $("status").textContent = "Verifica in corso…";
+    try {
+      if (!crypto.subtle) throw new Error("Serve una connessione HTTPS (o localhost).");
+      if (setup) {
+        db = { url: url.value.trim().replace(/^libsql:/, "https:").replace(/\/+$/, ""), token: token.value.trim() };
+        await pipeline(SCHEMA.map(s => ({ type: "execute", stmt: stmt([s]) })));
+        const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+        const [alg, key] = await cipher(user.value, pass.value, salt, iv);
+        download({ salt: b64(salt), iv: b64(iv), data: b64(await crypto.subtle.encrypt(alg, key, encode(JSON.stringify(db)))) });
+      } else {
+        const [alg, key] = await cipher(user.value, pass.value, unb64(VAULT.salt), unb64(VAULT.iv));
+        const plain = await crypto.subtle.decrypt(alg, key, unb64(VAULT.data))
+          .catch(() => { throw new Error("Utente o password errati."); });
+        db = JSON.parse(new TextDecoder().decode(plain));
+      }
+      db.user = user.value.trim();
+      store("sessionStorage", "mg-db", JSON.stringify(db));
+      await start();
+    } catch (e) {
+      $("status").textContent = "";
+      error.textContent = e.message;
+      button.disabled = false;
+    }
+  };
+  $("main").replaceChildren(form);
+}
+
+const setTheme = t => { if (t) document.documentElement.dataset.theme = t; };
+setTheme(store("localStorage", "mg-theme"));
+$("theme").onclick = () => {
+  const current = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const t = current === "dark" ? "light" : "dark";
+  setTheme(t);
+  store("localStorage", "mg-theme", t);
+};
+$("add").onclick = () => edit(target());
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { view = b.dataset.v; render(); });
+$("logout").onclick = () => {
+  store("sessionStorage", "mg-db", null);
+  location.reload();
+};
+
+db = JSON.parse(store("sessionStorage", "mg-db"));
+db ? start() : auth();
+</script>
+</body>
+</html>

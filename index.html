@@ -53,7 +53,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v1.0.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.1.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -61,11 +61,8 @@ h2{margin:0 0 4px;font-size:1.2rem}
 <nav id="tabs" aria-label="Sezioni" hidden><div class="in"><button type="button" data-v="dashboard">Riepilogo</button><button type="button" data-v="auto">Auto</button><button type="button" data-v="interventi">Interventi</button><button type="button" data-v="pagamenti">Pagamenti</button></div></nav>
 <dialog id="dialog" aria-labelledby="dtitle"></dialog>
 <noscript>Abilita JavaScript per usare MyGarage.</noscript>
-<script id="vault" type="application/json">null</script>
 <script>
 "use strict";
-const SOURCE = document.documentElement.outerHTML;
-const VAULT = JSON.parse(document.getElementById("vault").textContent);
 const $ = id => document.getElementById(id);
 const h = (tag, props = {}, ...kids) => {
   const el = Object.assign(document.createElement(tag), props);
@@ -105,7 +102,7 @@ const text = { type: "text", required: true, pattern: ".*\\S.*", maxLength: 80 }
 
 const ENTITIES = {
   auto: {
-    title: "Auto", add: "Aggiungi auto", order: "marca, modello",
+    title: "Auto", add: "Aggiungi auto", order: "marca.asc,modello.asc",
     fields: [
       ["marca", "Marca", text], ["modello", "Modello", text],
       ["targa", "Targa", { ...text, maxLength: 10, upper: true }],
@@ -129,7 +126,7 @@ const ENTITIES = {
     ]
   },
   interventi: {
-    title: "Interventi", add: "Registra intervento", order: "data DESC, id DESC",
+    title: "Interventi", add: "Registra intervento", order: "data.desc,id.desc",
     fields: [
       ["auto_id", "Auto", { car: true }], ["meccanico", "Meccanico", text], ["data", "Data", past],
       ["km", "Km", { type: "number", min: 0, max: 5000000, step: 1 }],
@@ -144,7 +141,7 @@ const ENTITIES = {
     ]
   },
   pagamenti: {
-    title: "Pagamenti", add: "Registra pagamento", order: "data DESC, id DESC",
+    title: "Pagamenti", add: "Registra pagamento", order: "data.desc,id.desc",
     fields: [
       ["auto_id", "Auto", { car: true }], ["data", "Data", past],
       ["tipo", "Tipologia", { options: TYPES }], ["importo", "Importo (€)", { ...money, required: true }]
@@ -154,81 +151,63 @@ const ENTITIES = {
   }
 };
 
-const TABLES = {
-  auto: "id INTEGER PRIMARY KEY, marca TEXT NOT NULL, modello TEXT NOT NULL, targa TEXT, alimentazione TEXT, cilindrata INTEGER, kw REAL, anno INTEGER, prezzo REAL, bollo TEXT, revisione TEXT, assicurazione TEXT, classe_euro TEXT, pneumatici TEXT, km_attuali INTEGER",
-  interventi: "id INTEGER PRIMARY KEY, auto_id INTEGER NOT NULL, meccanico TEXT NOT NULL, data TEXT NOT NULL, km INTEGER, note TEXT, ricambi REAL, manodopera REAL",
-  pagamenti: "id INTEGER PRIMARY KEY, auto_id INTEGER NOT NULL, data TEXT NOT NULL, tipo TEXT NOT NULL, importo REAL NOT NULL"
-};
-const SCHEMA = Object.entries(TABLES).map(([t, def]) => `CREATE TABLE IF NOT EXISTS ${t}(${def})`);
+const HOST = "ep-winter-heart-bh1hi50v";
+const REGION = "c-10.eu-central-1.aws.neon.tech/neondb";
+const AUTH = `https://${HOST}.neonauth.${REGION}/auth`;
+const API = `https://${HOST}.apirest.${REGION}/rest/v1`;
 
-let db = null, data = { auto: [], interventi: [], pagamenti: [] }, view = "dashboard";
+let token = null, tokenTime = 0, userName = "", data = { auto: [], interventi: [], pagamenti: [] }, view = "dashboard";
 const carName = id => {
   const c = data.auto.find(a => a.id === id);
   return c ? ENTITIES.auto.head(c) : "Auto rimossa";
 };
 
-const arg = v => v === null ? { type: "null" }
-  : typeof v !== "number" ? { type: "text", value: v }
-  : Number.isInteger(v) ? { type: "integer", value: String(v) }
-  : { type: "float", value: v };
-const stmt = ([sql, args = []]) => ({ sql, args: args.map(arg) });
-
-async function pipeline(requests) {
-  let res;
+async function request(url, options = {}) {
   try {
-    res = await fetch(`${db.url}/v2/pipeline`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${db.token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ requests: [...requests, { type: "close" }] }),
-      signal: AbortSignal.timeout(15000)
-    });
+    return await fetch(url, { ...options, signal: AbortSignal.timeout(20000) });
   } catch {
-    throw new Error("Errore di rete: controlla la connessione e l’URL del database, poi riprova.");
+    throw new Error("Errore di rete: controlla la connessione e riprova.");
   }
-  if (res.status === 401 || res.status === 403) throw new Error("Token non valido o scaduto: riconfigura l’app.");
-  if (!res.ok) throw new Error(`Il database ha risposto con errore ${res.status}. Riprova.`);
-  const { results } = await res.json();
-  const failed = results.find(r => r.type === "error");
-  if (failed) throw new Error(failed.error.message);
-  return results.map(r => r.response.result);
 }
 
-async function transaction(list) {
-  const steps = [{ stmt: stmt(["BEGIN"]) }];
-  [...list, ["COMMIT"]].forEach((s, i) => steps.push({ stmt: stmt(s), condition: { type: "ok", step: i } }));
-  steps.push({ stmt: stmt(["ROLLBACK"]), condition: { type: "not", cond: { type: "ok", step: steps.length - 1 } } });
-  const [result] = await pipeline([{ type: "batch", batch: { steps } }]);
-  const error = result.step_errors.find(Boolean);
-  if (error) throw new Error(error.message);
+async function authCall(path, body) {
+  const res = await request(AUTH + path, body
+    ? { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    : { credentials: "include" });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(json?.message ?? `Errore di autenticazione ${res.status}.`);
+  return { json, jwt: res.headers.get("set-auth-jwt") };
 }
 
-async function migrate() {
-  const names = Object.keys(TABLES);
-  const infos = await pipeline(names.map(t => ({ type: "execute", stmt: stmt([`PRAGMA table_info(${t})`]) })));
-  const changes = names.flatMap((t, i) => {
-    const defs = TABLES[t].split(", ");
-    const present = infos[i].rows.map(row => ({ name: row[1].value, notNull: Number(row[3].value) === 1 }));
-    const stale = defs.some(d => {
-      const column = present.find(c => c.name === d.split(" ")[0]);
-      return !column || (column.notNull && !d.includes("NOT NULL"));
-    });
-    if (!stale) return [];
-    const kept = defs.map(d => d.split(" ")[0]).filter(n => present.some(c => c.name === n));
-    return [[`CREATE TABLE ${t}_new(${TABLES[t]})`], [`INSERT INTO ${t}_new(${kept}) SELECT ${kept} FROM ${t}`],
-      [`DROP TABLE ${t}`], [`ALTER TABLE ${t}_new RENAME TO ${t}`]];
+async function renewSession() {
+  const { json, jwt } = await authCall("/get-session");
+  token = json?.user ? jwt : null;
+  tokenTime = Date.now();
+  userName = json?.user?.email ?? "";
+  return token !== null;
+}
+
+async function rest(path, method = "GET", body) {
+  if (Date.now() - tokenTime > 600000 && !await renewSession()) {
+    location.reload();
+    throw new Error("Sessione scaduta.");
+  }
+  const res = await request(`${API}/${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: body && JSON.stringify(body)
   });
-  if (changes.length) await transaction(changes);
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    throw new Error(json?.message ?? `Il database ha risposto con errore ${res.status}.`);
+  }
+  return method === "GET" ? res.json() : null;
 }
 
 async function load() {
-  await migrate();
   const names = Object.keys(ENTITIES);
-  const results = await pipeline(names.map(t => ({ type: "execute", stmt: stmt([`SELECT * FROM ${t} ORDER BY ${ENTITIES[t].order}`]) })));
-  names.forEach((t, i) => {
-    const { cols, rows } = results[i];
-    data[t] = rows.map(row => Object.fromEntries(row.map((c, j) =>
-      [cols[j].name, c.type === "null" ? null : c.type === "text" ? c.value : Number(c.value)])));
-  });
+  const results = await Promise.all(names.map(t => rest(`${t}?select=*&order=${ENTITIES[t].order}`)));
+  names.forEach((t, i) => data[t] = results[i]);
 }
 
 async function refresh() {
@@ -284,11 +263,6 @@ function render() {
     ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   $("add").ariaLabel = ENTITIES[target()].add;
   $("main").replaceChildren(...[view === "dashboard" ? dashboard() : list(view)].flat());
-}
-
-async function remove(name, row) {
-  const children = name === "auto" ? ["interventi", "pagamenti"].map(t => [`DELETE FROM ${t} WHERE auto_id=?`, [row.id]]) : [];
-  await transaction([...children, [`DELETE FROM ${name} WHERE id=?`, [row.id]]]);
 }
 
 function control(name, o, value) {
@@ -370,7 +344,7 @@ function edit(name, row) {
     }
     del.disabled = true;
     try {
-      await remove(name, row);
+      await rest(`${name}?id=eq.${row.id}`, "DELETE");
       dialog.close();
       await refresh();
     } catch (x) {
@@ -390,17 +364,13 @@ function edit(name, row) {
       if (o.upper) return v.toUpperCase().replace(/\s+/g, "");
       return o.type === "number" || o.car ? Number(v) : v;
     });
-    const keys = e.fields.map(f => f[0]);
-    const main = row
-      ? [`UPDATE ${name} SET ${keys.map(k => `${k}=?`)} WHERE id=?`, [...values, row.id]]
-      : [`INSERT INTO ${name}(${keys}) VALUES(${keys.map(() => "?")})`, values];
-    const update = next?.value ? [[`UPDATE auto SET ${by.tipo.value}=? WHERE id=?`, [next.value, Number(by.auto_id.value)]]] : [];
-    if (name === "interventi" && by.km.value !== "") update.push(["UPDATE auto SET km_attuali=MAX(COALESCE(km_attuali,0),?) WHERE id=?", [Number(by.km.value), Number(by.auto_id.value)]]);
+    const body = Object.fromEntries(e.fields.map(([key], i) => [key, values[i]]));
+    if (next) body.nuova_scadenza = next.value || null;
     save.disabled = true;
     save.textContent = "Salvataggio…";
     error.textContent = "";
     try {
-      await transaction([main, ...update]);
+      await rest(row ? `${name}?id=eq.${row.id}` : name, row ? "PATCH" : "POST", body);
       dialog.close();
       await refresh();
     } catch (x) {
@@ -413,80 +383,57 @@ function edit(name, row) {
   dialog.showModal();
 }
 
-const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
-const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const encode = s => new TextEncoder().encode(s);
-
-async function cipher(user, password, salt, iv) {
-  const base = await crypto.subtle.importKey("raw", encode(password), "PBKDF2", false, ["deriveKey"]);
-  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
-    base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  return [{ name: "AES-GCM", iv, additionalData: encode(user.trim().toLowerCase()) }, key];
-}
-
-function download(vault) {
-  const doc = new DOMParser().parseFromString(SOURCE, "text/html");
-  doc.getElementById("vault").textContent = JSON.stringify(vault);
-  const url = URL.createObjectURL(new Blob(["<!DOCTYPE html>\n", doc.documentElement.outerHTML], { type: "text/html" }));
-  h("a", { href: url, download: "index.html" }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 async function start() {
   $("logout").hidden = $("tabs").hidden = $("add").hidden = false;
-  $("who").textContent = db.user;
+  $("who").textContent = userName;
   await refresh();
 }
 
 function auth() {
-  const setup = !VAULT;
   const field = (label, props) => {
     const input = h("input", { required: true, ...props });
     return [h("label", {}, label, input), input];
   };
-  const [urlBox, url] = field("URL del database", { placeholder: "libsql://nome-utente.turso.io", pattern: "(libsql|https)://.+" });
-  const [tokenBox, token] = field("Token del database", { type: "password", autocomplete: "off" });
-  const [userBox, user] = field("Utente", { name: "username", autocomplete: "username", value: store("localStorage", "mg-user") ?? "" });
-  const [passBox, pass] = field(setup ? "Password (almeno 12 caratteri)" : "Password",
-    { name: "password", type: "password", autocomplete: setup ? "new-password" : "current-password", minLength: setup ? 12 : 1 });
-  const [againBox, again] = field("Ripeti password", { type: "password", autocomplete: "new-password" });
+  const [emailBox, email] = field("Email", { type: "email", name: "username", autocomplete: "username", value: store("localStorage", "mg-user") ?? "" });
+  const [passBox, pass] = field("Password (almeno 8 caratteri)", { type: "password", name: "password", autocomplete: "current-password", minLength: 8 });
   const error = h("p", { className: "bad", role: "alert" });
-  const button = h("button", { className: "btn" }, setup ? "Configura e scarica" : "Accedi");
-  const form = h("form", { className: "auth card" }, h("h2", {}, setup ? "Prima configurazione" : "Accedi"),
-    setup ? [urlBox, tokenBox] : null, userBox, passBox, setup ? againBox : null, error, button);
-  again.oninput = pass.oninput = () => again.setCustomValidity(setup && again.value !== pass.value ? "Le password non coincidono" : "");
+  const signIn = h("button", { className: "btn", value: "in" }, "Accedi");
+  const signUp = h("button", { className: "btn sec", value: "up" }, "Crea account");
+  const form = h("form", { className: "auth card" }, h("h2", {}, "Accedi"), emailBox, passBox, error,
+    h("div", { className: "acts" }, signIn, signUp));
 
   form.onsubmit = async ev => {
     ev.preventDefault();
-    button.disabled = true;
+    const create = ev.submitter === signUp;
+    signIn.disabled = signUp.disabled = true;
     error.textContent = "";
     $("status").textContent = "Verifica in corso…";
     try {
-      if (!crypto.subtle) throw new Error("Serve una connessione HTTPS (o localhost).");
-      if (setup) {
-        db = { url: url.value.trim().replace(/^libsql:/, "https:").replace(/\/+$/, ""), token: token.value.trim() };
-        await pipeline(SCHEMA.map(s => ({ type: "execute", stmt: stmt([s]) })));
-        const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-        const [alg, key] = await cipher(user.value, pass.value, salt, iv);
-        download({ salt: b64(salt), iv: b64(iv), data: b64(await crypto.subtle.encrypt(alg, key, encode(JSON.stringify(db)))) });
-      } else {
-        const [alg, key] = await cipher(user.value, pass.value, unb64(VAULT.salt), unb64(VAULT.iv));
-        const plain = await crypto.subtle.decrypt(alg, key, unb64(VAULT.data))
-          .catch(() => { throw new Error("Utente o password errati."); });
-        db = JSON.parse(new TextDecoder().decode(plain));
-      }
-      db.user = user.value.trim();
-      store("localStorage", "mg-user", db.user);
-      if (window.PasswordCredential) navigator.credentials.store(new PasswordCredential({ id: db.user, password: pass.value })).catch(() => {});
-      store("sessionStorage", "mg-db", JSON.stringify(db));
+      const credentials = { email: email.value.trim(), password: pass.value };
+      await authCall(create ? "/sign-up/email" : "/sign-in/email", create ? { ...credentials, name: credentials.email } : credentials);
+      if (!await renewSession()) throw new Error("Il browser ha bloccato il cookie di sessione.");
+      store("localStorage", "mg-user", credentials.email);
+      if (window.PasswordCredential) navigator.credentials.store(new PasswordCredential({ id: credentials.email, password: pass.value })).catch(() => {});
       await start();
     } catch (e) {
       $("status").textContent = "";
       error.textContent = e.message;
-      button.disabled = false;
+      signIn.disabled = signUp.disabled = false;
     }
   };
   $("main").replaceChildren(form);
+}
+
+async function boot() {
+  $("status").textContent = "Caricamento…";
+  try {
+    const active = await renewSession();
+    $("status").textContent = "";
+    active ? await start() : auth();
+  } catch (e) {
+    $("status").textContent = e.message;
+    auth();
+  }
 }
 
 const setTheme = t => { if (t) document.documentElement.dataset.theme = t; };
@@ -499,13 +446,16 @@ $("theme").onclick = () => {
 };
 $("add").onclick = () => edit(target());
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { view = b.dataset.v; render(); });
-$("logout").onclick = () => {
-  store("sessionStorage", "mg-db", null);
-  location.reload();
+$("logout").onclick = async () => {
+  try {
+    await authCall("/sign-out", {});
+    location.reload();
+  } catch (e) {
+    $("status").textContent = e.message;
+  }
 };
 
-db = JSON.parse(store("sessionStorage", "mg-db"));
-db ? start() : auth();
+boot();
 </script>
 </body>
 </html>

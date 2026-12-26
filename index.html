@@ -53,7 +53,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v1.0.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="bio" type="button" hidden></button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v1.0.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -432,68 +432,7 @@ function download(vault) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const BIO = "mg-bio";
-const bioRecord = () => {
-  const record = JSON.parse(store("localStorage", BIO));
-  return VAULT && record?.vault === VAULT.salt ? record : null;
-};
-const random = n => crypto.getRandomValues(new Uint8Array(n));
-const bioKey = secret => crypto.subtle.importKey("raw", secret, "AES-GCM", false, ["encrypt", "decrypt"]);
-const assertPrf = async (id, salt) => {
-  const assertion = await navigator.credentials.get({ publicKey: {
-    challenge: random(32), userVerification: "required", allowCredentials: [{ type: "public-key", id }],
-    extensions: { prf: { eval: { first: salt } } }
-  } });
-  return assertion.getClientExtensionResults().prf?.results?.first;
-};
-const unsupported = "Questo dispositivo non supporta l’accesso biometrico: usa la password salvata dal browser.";
-
-async function enableBio() {
-  const salt = random(32), iv = random(12);
-  const credential = await navigator.credentials.create({ publicKey: {
-    challenge: random(32), rp: { name: "MyGarage" },
-    user: { id: random(16), name: db.user, displayName: db.user },
-    pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
-    authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
-    extensions: { prf: { eval: { first: salt } } }
-  } });
-  const prf = credential.getClientExtensionResults().prf;
-  const secret = prf?.results?.first ?? (prf?.enabled ? await assertPrf(credential.rawId, salt) : null);
-  if (!secret) throw new Error(unsupported);
-  const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await bioKey(secret), encode(JSON.stringify(db)));
-  store("localStorage", BIO, JSON.stringify({ vault: VAULT.salt, id: b64(credential.rawId), salt: b64(salt), iv: b64(iv), data: b64(sealed) }));
-}
-
-async function bioLogin() {
-  const r = bioRecord();
-  const secret = await assertPrf(unb64(r.id), unb64(r.salt));
-  if (!secret) throw new Error(unsupported);
-  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(r.iv) }, await bioKey(secret), unb64(r.data));
-  db = JSON.parse(new TextDecoder().decode(plain));
-  store("sessionStorage", "mg-db", JSON.stringify(db));
-  await start();
-}
-
-function bioButton() {
-  const button = $("bio");
-  const label = () => button.textContent = bioRecord() ? "Disattiva biometria" : "Attiva biometria";
-  button.hidden = !VAULT || !window.PublicKeyCredential;
-  label();
-  button.onclick = async () => {
-    button.disabled = true;
-    try {
-      bioRecord() ? store("localStorage", BIO, null) : await enableBio();
-      $("status").textContent = bioRecord() ? "Accesso biometrico attivato." : "Accesso biometrico disattivato.";
-    } catch (e) {
-      $("status").textContent = e.name === "NotAllowedError" ? "Operazione annullata." : e.message;
-    }
-    button.disabled = false;
-    label();
-  };
-}
-
 async function start() {
-  bioButton();
   $("logout").hidden = $("tabs").hidden = $("add").hidden = false;
   $("who").textContent = db.user;
   await refresh();
@@ -547,20 +486,6 @@ function auth() {
       button.disabled = false;
     }
   };
-  if (bioRecord() && window.PublicKeyCredential) {
-    const bio = h("button", { type: "button", className: "btn sec" }, "Accedi con biometria");
-    bio.onclick = async () => {
-      bio.disabled = true;
-      error.textContent = "";
-      try {
-        await bioLogin();
-      } catch (e) {
-        error.textContent = e.name === "NotAllowedError" ? "Operazione annullata." : "Accesso biometrico non riuscito: usa la password.";
-        bio.disabled = false;
-      }
-    };
-    form.append(h("div", { className: "acts" }, bio));
-  }
   $("main").replaceChildren(form);
 }
 

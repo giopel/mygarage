@@ -16,6 +16,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px;pad
 h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
 #who{display:block;color:var(--mut);font-size:.85rem;overflow-wrap:anywhere}
 .row,.acts{display:flex;gap:8px;flex-wrap:wrap}
+.ver{align-self:center}
 .ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-height:44px;cursor:pointer;color:var(--mut)}
 .btn{background:var(--ac);color:var(--acink);border:0;border-radius:10px;padding:12px 16px;font-weight:600;cursor:pointer;min-height:44px}
 .btn.sec{background:none;border:1px solid var(--line);color:var(--ink)}
@@ -52,7 +53,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="bio" type="button" hidden></button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v1.0.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="bio" type="button" hidden></button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>

@@ -24,7 +24,8 @@ input[type=checkbox]{width:24px;min-height:24px}
 .card.pneumatici{background:light-dark(#e3f0fc,#1c2f42)}
 .card.altro{background:light-dark(#eee9f8,#2c2740)}
 .card.bollo{background:light-dark(#e2f4e6,#1d3526)}
-.card.assicurazione{background:light-dark(#fde8ee,#3d242c)}
+.card.assicurazione{background:#7fb0de;color:#0d1721}
+.card.assicurazione span{color:#0d1721}
 .card.acquisto{background:light-dark(#e9ecef,#29313a)}
 .card.revisione{background:light-dark(#dff3f1,#193634)}
 .link{display:block;width:100%;background:none;border:0;padding:4px 0;min-height:44px;text-align:left;cursor:pointer}
@@ -66,7 +67,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.3.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.3.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -279,15 +280,17 @@ function dashboard() {
   if (!data.auto.length) return empty("Il garage è vuoto. Tocca + per aggiungere un’auto.");
   return data.auto.map(car => {
     const done = data.interventi.filter(i => i.auto_id === car.id);
-    const row = (label, i) => h("button", { type: "button", className: "link t", onclick: () => open("interventi", car) },
-      !i ? `${label}: nessun dato` : `${label}: ${i.km === null ? "" : `${num(i.km)} km, `}il ${itDate(i.data)}`);
+    const current = Math.max(car.km_attuali ?? 0, ...done.map(i => i.km ?? 0));
+    const row = (label, i, driven) => h("button", { type: "button", className: "link t", onclick: () => open("interventi", car) },
+      !i ? `${label}: nessun dato` : `${label}: ${i.km === null ? "" : `${num(i.km)} km, `}il ${itDate(i.data)}`,
+      driven && i ? h("strong", {}, `Percorsi da allora: ${num(current - i.km)} km`) : null);
     const withKm = kind => done.find(i => i.tipologia === kind && i.km !== null);
     return h("div", { className: "card" },
       h("button", { type: "button", className: "link d", onclick: () => edit("auto", car) }, ENTITIES.auto.head(car)),
       specs(car) && line("t", specs(car)),
       row("Ultimo intervento", done[0]),
-      row("Ultimo cambio olio", withKm("Cambio olio")),
-      row("Ultimi pneumatici", withKm("Pneumatici")),
+      row("Ultimo cambio olio", withKm("Cambio olio"), true),
+      row("Ultimi pneumatici", withKm("Pneumatici"), true),
       h("div", { className: "due" }, TYPES.map(t => deadline(t[0].toUpperCase() + t.slice(1), car[t],
         t === "assicurazione" && car.polizza_sospesa && car.note_sospensione, () => open("pagamenti", car)))));
   });

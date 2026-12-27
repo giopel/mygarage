@@ -73,7 +73,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.6.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.6.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -99,8 +99,8 @@ const store = (s, k, v) => {
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const TODAY = iso(new Date());
 const itDate = s => s.split("-").reverse().join("/");
-const euro = n => new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format(n);
-const num = n => new Intl.NumberFormat("it-IT").format(n);
+const euro = n => new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR", useGrouping: "always" }).format(n);
+const num = n => new Intl.NumberFormat("it-IT", { useGrouping: "always" }).format(n);
 const nextRevision = s => {
   const [y, m] = s.split("-").map(Number);
   return iso(new Date(y + 2, m, 0));
@@ -264,9 +264,9 @@ function deadline(label, date, suspended, onclick) {
   const days = Math.round((Date.parse(date) - Date.parse(TODAY)) / 864e5);
   const [cls, msg] = suspended ? ["t", "Polizza sospesa"]
     : !date ? ["t", "Non impostata"]
-    : days < 0 ? ["bad", `Scaduta da ${-days} gg`]
+    : days < 0 ? ["bad", `Scaduta da ${num(-days)} gg`]
     : days === 0 ? ["warn", "Scade oggi"]
-    : [days <= 30 ? "warn" : "ok", `Tra ${days} gg`];
+    : [days <= 30 ? "warn" : "ok", `Tra ${num(days)} gg`];
   return h("button", { type: "button", className: `link ${cls}`, onclick },
     h("span", {}, date ? `${label} ${itDate(date)}` : label), h("strong", {}, msg),
     suspended ? h("span", { className: "t" }, suspended) : null);

@@ -72,7 +72,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.5.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.5.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -104,10 +104,11 @@ const nextRevision = s => {
   const [y, m] = s.split("-").map(Number);
   return iso(new Date(y + 2, m, 0));
 };
-const nextTax = s => {
-  const [y, m, d] = s.split("-").map(Number);
-  const next = new Date(y + 1, m - 1, d);
-  return iso(next.getMonth() === m - 1 ? next : new Date(y + 1, m, 0));
+const nextTax = (due, paid) => {
+  const [, m, d] = due.split("-").map(Number);
+  const y = Number(paid.slice(0, 4)) + 1;
+  const next = new Date(y, m - 1, d);
+  return iso(next.getMonth() === m - 1 ? next : new Date(y, m, 0));
 };
 
 const FUELS = ["benzina", "gasolio", "gpl", "metano", "hybrid", "full electric"];
@@ -407,7 +408,7 @@ function edit(name, row) {
       next.required = manual;
       next.min = manual ? by.data.value : "";
       caption.textContent = `Nuova scadenza ${tipo}`;
-      next.value = manual || box.hidden ? "" : tipo === "bollo" ? (car.bollo ? nextTax(car.bollo) : "")
+      next.value = manual || box.hidden ? "" : tipo === "bollo" ? (car.bollo && by.data.value ? nextTax(car.bollo, by.data.value) : "")
         : by.data.value ? nextRevision(by.data.value) : "";
     };
     by.tipo.onchange = by.auto_id.onchange = sync;

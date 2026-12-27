@@ -28,7 +28,7 @@ input[type=checkbox]{width:24px;min-height:24px}
 .card.revisione{background:light-dark(#dff3f1,#193634)}
 .link{display:block;width:100%;background:none;border:0;padding:4px 0;min-height:44px;text-align:left;cursor:pointer}
 .due .link{border-top:3px solid;padding-top:4px}
-.link span,.link strong{display:block}
+.link span,.link strong{display:block;overflow-wrap:anywhere}
 .ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-height:44px;cursor:pointer;color:var(--mut)}
 .btn{background:var(--ac);color:var(--acink);border:0;border-radius:10px;padding:12px 16px;font-weight:600;cursor:pointer;min-height:44px}
 .btn.sec{background:none;border:1px solid var(--line);color:var(--ink)}
@@ -65,7 +65,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.2.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.2.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -258,7 +258,8 @@ function deadline(label, date, suspended, onclick) {
     : days === 0 ? ["warn", "Scade oggi"]
     : [days <= 30 ? "warn" : "ok", `Tra ${days} gg`];
   return h("button", { type: "button", className: `link ${cls}`, onclick },
-    h("span", {}, date ? `${label} ${itDate(date)}` : label), h("strong", {}, msg));
+    h("span", {}, date ? `${label} ${itDate(date)}` : label), h("strong", {}, msg),
+    suspended ? h("span", { className: "t" }, suspended) : null);
 }
 
 const empty = message => h("div", { className: "state" }, message);
@@ -286,7 +287,7 @@ function dashboard() {
       row("Ultimo cambio olio", withKm("Cambio olio")),
       row("Ultimi pneumatici", withKm("Pneumatici")),
       h("div", { className: "due" }, TYPES.map(t => deadline(t[0].toUpperCase() + t.slice(1), car[t],
-        t === "assicurazione" && car.polizza_sospesa, () => open("pagamenti", car)))));
+        t === "assicurazione" && car.polizza_sospesa && car.note_sospensione, () => open("pagamenti", car)))));
   });
 }
 

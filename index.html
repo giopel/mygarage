@@ -17,6 +17,18 @@ h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
 #who{display:block;color:var(--mut);font-size:.85rem;overflow-wrap:anywhere}
 .row,.acts{display:flex;gap:8px;flex-wrap:wrap}
 .ver{align-self:center}
+input[type=checkbox]{width:24px;min-height:24px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.filters label{flex:1;margin:0}
+.card.olio{background:light-dark(#fff3d6,#3a321c)}
+.card.pneumatici{background:light-dark(#e3f0fc,#1c2f42)}
+.card.altro{background:light-dark(#eee9f8,#2c2740)}
+.card.bollo{background:light-dark(#e2f4e6,#1d3526)}
+.card.assicurazione{background:light-dark(#fde8ee,#3d242c)}
+.card.revisione{background:light-dark(#dff3f1,#193634)}
+.link{display:block;width:100%;background:none;border:0;padding:4px 0;min-height:44px;text-align:left;cursor:pointer}
+.due .link{border-top:3px solid;padding-top:4px}
+.link span,.link strong{display:block}
 .ghost{background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;min-height:44px;cursor:pointer;color:var(--mut)}
 .btn{background:var(--ac);color:var(--acink);border:0;border-radius:10px;padding:12px 16px;font-weight:600;cursor:pointer;min-height:44px}
 .btn.sec{background:none;border:1px solid var(--line);color:var(--ink)}
@@ -53,7 +65,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.1.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.2.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -93,6 +105,9 @@ const nextTax = s => {
 
 const FUELS = ["benzina", "gasolio", "gpl", "metano", "hybrid", "full electric"];
 const TYPES = ["bollo", "assicurazione", "revisione"];
+const KINDS = ["Cambio olio", "Pneumatici", "Altro"];
+const filters = { interventi: { auto: "", anno: "" }, pagamenti: { auto: "", anno: "" } };
+const cost = r => r.importo ?? (Number(r.ricambi) + Number(r.manodopera) + Number(r.altri_costi));
 const EURO_CLASSES = ["", ...Array.from({ length: 7 }, (_, i) => `Euro ${i}`)];
 const specs = r => [r.km_attuali !== null && `${num(r.km_attuali)} km`, r.classe_euro, r.pneumatici && `Pneumatici ${r.pneumatici}`].filter(Boolean).join(", ");
 const money = { type: "number", min: 0, step: "0.01" };
@@ -105,6 +120,7 @@ const ENTITIES = {
     title: "Auto", add: "Aggiungi auto", order: "marca.asc,modello.asc",
     fields: [
       ["marca", "Marca", text], ["modello", "Modello", text],
+      ["data_immatricolazione", "Data immatricolazione", { type: "date", max: TODAY }],
       ["targa", "Targa", { ...text, maxLength: 10, upper: true }],
       ["alimentazione", "Alimentazione", { options: ["", ...FUELS], optional: true }],
       ["cilindrata", "Cilindrata (cc)", { type: "number", min: 0, max: 10000, step: 1 }],
@@ -115,12 +131,20 @@ const ENTITIES = {
       ["prezzo", "Prezzo di acquisto (€)", money],
       ["km_attuali", "Km attuali", { type: "number", min: 0, max: 5000000, step: 1 }],
       ["bollo", "Scadenza bollo", due], ["revisione", "Scadenza revisione", due],
-      ["assicurazione", "Scadenza assicurazione", due]
+      ["assicurazione", "Scadenza assicurazione", due],
+      ["compagnia", "Compagnia assicurativa", { type: "text", maxLength: 80 }],
+      ["polizza_sospesa", "Sospendi polizza", { type: "checkbox" }],
+      ["note_sospensione", "Note sospensione", { area: true, maxLength: 500 }],
+      ["km_olio_intervallo", "Km intervallo cambio olio", { type: "number", min: 1, max: 200000, step: 1 }]
     ],
     head: r => `${r.marca} ${r.modello}${r.targa ? ` (${r.targa})` : ""}`,
     info: r => [
       [r.alimentazione, r.cilindrata !== null && `${num(r.cilindrata)} cc`, r.kw !== null && `${num(r.kw)} kW`].filter(Boolean).join(", "),
       specs(r),
+      r.data_immatricolazione && `Immatricolata il ${itDate(r.data_immatricolazione)}`,
+      r.compagnia && `Assicurazione: ${r.compagnia}`,
+      r.polizza_sospesa && `Polizza sospesa: ${r.note_sospensione}`,
+      r.km_olio_intervallo !== null && `Cambio olio ogni ${num(r.km_olio_intervallo)} km`,
       r.anno !== null && `Anno di acquisto ${r.anno}`,
       r.prezzo !== null && `Prezzo di acquisto ${euro(r.prezzo)}`
     ]
@@ -128,15 +152,16 @@ const ENTITIES = {
   interventi: {
     title: "Interventi", add: "Registra intervento", order: "data.desc,id.desc",
     fields: [
-      ["auto_id", "Auto", { car: true }], ["meccanico", "Meccanico", text], ["data", "Data", past],
+      ["auto_id", "Auto", { car: true }], ["tipologia", "Tipologia", { options: KINDS }], ["meccanico", "Meccanico", text], ["data", "Data", past],
       ["km", "Km", { type: "number", min: 0, max: 5000000, step: 1 }],
       ["note", "Note", { area: true, maxLength: 1000 }],
-      ["ricambi", "Costo ricambi (€)", money], ["manodopera", "Costo manodopera (€)", money]
+      ["ricambi", "Costo ricambi (€)", money], ["manodopera", "Costo manodopera (€)", money],
+      ["altri_costi", "Altri costi (€)", money]
     ],
-    head: r => `${carName(r.auto_id)}, ${itDate(r.data)}`,
+    head: r => `${r.tipologia}: ${carName(r.auto_id)}, ${itDate(r.data)}`,
     info: r => [
       [r.meccanico, r.km !== null && `${num(r.km)} km`].filter(Boolean).join(", "),
-      (r.ricambi !== null || r.manodopera !== null) && `Ricambi ${euro(r.ricambi)}, manodopera ${euro(r.manodopera)}, totale ${euro(r.ricambi + r.manodopera)}`,
+      cost(r) > 0 && `Ricambi ${euro(r.ricambi)}, manodopera ${euro(r.manodopera)}, altri ${euro(r.altri_costi)}, totale ${euro(cost(r))}`,
       r.note
     ]
   },
@@ -225,37 +250,71 @@ async function refresh() {
   }
 }
 
-function deadline(label, date) {
-  if (!date) return h("div", { className: "t" }, h("span", {}, label), h("strong", {}, "Non impostata"));
+function deadline(label, date, suspended, onclick) {
   const days = Math.round((Date.parse(date) - Date.parse(TODAY)) / 864e5);
-  const [cls, msg] = days < 0 ? ["bad", `Scaduta da ${-days} gg`]
+  const [cls, msg] = suspended ? ["t", "Polizza sospesa"]
+    : !date ? ["t", "Non impostata"]
+    : days < 0 ? ["bad", `Scaduta da ${-days} gg`]
     : days === 0 ? ["warn", "Scade oggi"]
     : [days <= 30 ? "warn" : "ok", `Tra ${days} gg`];
-  return h("div", { className: cls }, h("span", {}, `${label} ${itDate(date)}`), h("strong", {}, msg));
+  return h("button", { type: "button", className: `link ${cls}`, onclick },
+    h("span", {}, date ? `${label} ${itDate(date)}` : label), h("strong", {}, msg));
 }
 
 const empty = message => h("div", { className: "state" }, message);
 const target = () => view === "dashboard" || !data.auto.length ? "auto" : view;
 const line = (cls, content) => h("span", { className: cls }, content);
 
+function open(section, car) {
+  filters[section] = { auto: String(car.id), anno: TODAY.slice(0, 4) };
+  view = section;
+  render();
+  $(`f-auto`).focus();
+}
+
 function dashboard() {
   if (!data.auto.length) return empty("Il garage è vuoto. Tocca + per aggiungere un’auto.");
   return data.auto.map(car => {
-    const last = data.interventi.find(i => i.auto_id === car.id);
+    const done = data.interventi.filter(i => i.auto_id === car.id);
+    const row = (label, i) => h("button", { type: "button", className: "link t", onclick: () => open("interventi", car) },
+      !i ? `${label}: nessun dato` : `${label}: ${i.km === null ? "" : `${num(i.km)} km, `}il ${itDate(i.data)}`);
+    const withKm = kind => done.find(i => i.tipologia === kind && i.km !== null);
     return h("div", { className: "card" },
-      line("d", ENTITIES.auto.head(car)),
-      line("t", last ? `Ultimo intervento: ${last.km === null ? "" : `${num(last.km)} km, `}il ${itDate(last.data)}` : "Nessun intervento registrato"),
+      h("button", { type: "button", className: "link d", onclick: () => edit("auto", car) }, ENTITIES.auto.head(car)),
       specs(car) && line("t", specs(car)),
-      h("div", { className: "due" }, TYPES.map(t => deadline(t[0].toUpperCase() + t.slice(1), car[t]))));
+      row("Ultimo intervento", done[0]),
+      row("Ultimo cambio olio", withKm("Cambio olio")),
+      row("Ultimi pneumatici", withKm("Pneumatici")),
+      h("div", { className: "due" }, TYPES.map(t => deadline(t[0].toUpperCase() + t.slice(1), car[t],
+        t === "assicurazione" && car.polizza_sospesa, () => open("pagamenti", car)))));
   });
 }
 
+function filterBar(name, rows) {
+  const f = filters[name];
+  const years = [...new Set([TODAY.slice(0, 4), ...data[name].map(r => r.data.slice(0, 4))])].sort().reverse();
+  const select = (key, label, options) => {
+    const el = h("select", { id: `f-${key}` }, [["", "Tutti"], ...options].map(([v, t]) => h("option", { value: v }, t)));
+    el.value = f[key];
+    el.onchange = () => { f[key] = el.value; render(); $(`f-${key}`).focus(); };
+    return h("label", {}, label, el);
+  };
+  return h("div", {},
+    h("div", { className: "filters" },
+      select("auto", "Auto", data.auto.map(a => [String(a.id), ENTITIES.auto.head(a)])),
+      select("anno", "Anno", years.map(y => [y, y]))),
+    h("div", { className: "card d", role: "status" }, `Totale spesa: ${euro(rows.reduce((sum, r) => sum + cost(r), 0))}`));
+}
+
 function list(name) {
-  const e = ENTITIES[name];
+  const e = ENTITIES[name], f = filters[name];
   if (name !== "auto" && !data.auto.length) return empty("Prima serve almeno un’auto. Tocca + per aggiungerla.");
-  if (!data[name].length) return empty(`Nessun elemento in ${e.title}. Tocca + per aggiungerne uno.`);
-  return data[name].map(r => h("button", { type: "button", className: "card", onclick: () => edit(name, r) },
+  if (f && !data.auto.some(a => String(a.id) === f.auto)) f.auto = "";
+  const rows = f ? data[name].filter(r => (!f.auto || r.auto_id === Number(f.auto)) && (!f.anno || r.data.startsWith(f.anno))) : data[name];
+  const cards = rows.map(r => h("button", { type: "button", className: `card ${(r.tipologia ?? r.tipo ?? "").split(" ").pop().toLowerCase()}`, onclick: () => edit(name, r) },
     line("d", e.head(r)), e.info(r).filter(Boolean).map(t => line("t", t))));
+  const none = !rows.length && empty(data[name].length ? "Nessun risultato con questi filtri." : `Nessun elemento in ${e.title}. Tocca + per aggiungerne uno.`);
+  return [f && filterBar(name, rows), ...cards, none].filter(Boolean);
 }
 
 function render() {
@@ -271,6 +330,8 @@ function control(name, o, value) {
     const opts = o.car ? data.auto.map(a => [a.id, ENTITIES.auto.head(a)]) : o.options.map(v => [v, v]);
     el = h("select", { name, required: !o.optional }, opts.map(([v, t]) => h("option", { value: v }, t || "Non indicata")));
     if (value !== undefined) el.value = value ?? "";
+  } else if (o.type === "checkbox") {
+    el = h("input", { type: "checkbox", name, checked: Boolean(value) });
   } else {
     const { area, ...props } = o;
     el = h(area ? "textarea" : "input", { name });
@@ -299,6 +360,13 @@ function edit(name, row) {
     };
     by.alimentazione.onchange = sync;
     sync();
+    const note = by.note_sospensione;
+    const check = () => {
+      note.required = by.polizza_sospesa.checked;
+      note.setCustomValidity(note.required && !note.value.trim() ? "Indica il motivo della sospensione" : "");
+    };
+    by.polizza_sospesa.onchange = note.oninput = check;
+    check();
   }
 
   let next = null;
@@ -329,8 +397,8 @@ function edit(name, row) {
   if (name === "interventi") {
     if (!row) by.data.value = TODAY;
     const total = h("input", { readOnly: true, inputMode: "none" });
-    const sync = () => total.value = euro(Number(by.ricambi.value) + Number(by.manodopera.value));
-    by.ricambi.oninput = by.manodopera.oninput = sync;
+    const sync = () => total.value = euro(Number(by.ricambi.value) + Number(by.manodopera.value) + Number(by.altri_costi.value));
+    by.ricambi.oninput = by.manodopera.oninput = by.altri_costi.oninput = sync;
     sync();
     form.append(h("label", {}, "Totale", total));
   }
@@ -359,6 +427,7 @@ function edit(name, row) {
   form.onsubmit = async ev => {
     ev.preventDefault();
     const values = e.fields.map(([key, , o]) => {
+      if (o.type === "checkbox") return by[key].checked;
       const v = by[key].value.trim();
       if (v === "") return null;
       if (o.upper) return v.toUpperCase().replace(/\s+/g, "");

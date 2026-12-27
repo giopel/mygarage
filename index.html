@@ -17,6 +17,10 @@ h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
 #who{display:block;color:var(--mut);font-size:.85rem;overflow-wrap:anywhere}
 .row,.acts{display:flex;gap:8px;flex-wrap:wrap}
 .ver{align-self:center}
+.costs{margin:12px 0 0;border-top:1px solid var(--line);padding-top:8px}
+.costs div{display:flex;justify-content:space-between;gap:12px}
+.costs dd{margin:0;white-space:nowrap}
+.costs div:last-child{font-weight:600}
 .forgot{display:block;margin:8px auto 0;background:none;border:0;min-height:44px;padding:0 8px;color:var(--mut);font-size:.85rem;text-decoration:underline;cursor:pointer}
 input[type=checkbox]{width:24px;min-height:24px}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
@@ -68,7 +72,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.4.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.5.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -277,6 +281,19 @@ function open(section, car) {
   $(`f-auto`).focus();
 }
 
+function expenses(car, done) {
+  const sum = rows => rows.reduce((total, r) => total + cost(r), 0);
+  const paid = data.pagamenti.filter(p => p.auto_id === car.id);
+  const purchase = sum(paid.filter(p => p.tipo === "acquisto")) || (car.prezzo ?? 0);
+  const workshop = sum(done);
+  const other = sum(paid.filter(p => p.tipo !== "acquisto"));
+  const years = car.anno === null ? null : Number(TODAY.slice(0, 4)) - car.anno;
+  const item = (label, value) => h("div", {}, h("dt", {}, label), h("dd", {}, euro(value)));
+  return h("dl", { className: "costs" },
+    item("Acquisto", purchase), item("Interventi", workshop), item("Pagamenti", other),
+    item(years === null ? "Totale" : `Totale in ${years} ${years === 1 ? "anno" : "anni"} (dal ${car.anno})`, purchase + workshop + other));
+}
+
 function dashboard() {
   if (!data.auto.length) return empty("Il garage è vuoto. Tocca + per aggiungere un’auto.");
   return data.auto.map(car => {
@@ -292,6 +309,7 @@ function dashboard() {
       row("Ultimo intervento", done[0]),
       row("Ultimo cambio olio", withKm("Cambio olio"), true),
       row("Ultimi pneumatici", withKm("Pneumatici"), true),
+      expenses(car, done),
       h("div", { className: "due" }, TYPES.map(t => deadline(t[0].toUpperCase() + t.slice(1), car[t],
         t === "assicurazione" && car.polizza_sospesa && car.note_sospensione, () => open("pagamenti", car)))));
   });

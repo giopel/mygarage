@@ -21,6 +21,7 @@ h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
 .costs div{display:flex;justify-content:space-between;gap:12px}
 .costs dd{margin:0;white-space:nowrap}
 .costs div:last-child{font-weight:600}
+.costs.plain{margin:0;border:0;padding:0}
 .forgot{display:block;margin:8px auto 0;background:none;border:0;min-height:44px;padding:0 8px;color:var(--mut);font-size:.85rem;text-decoration:underline;cursor:pointer}
 input[type=checkbox]{width:24px;min-height:24px}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
@@ -72,7 +73,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.5.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.6.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -316,6 +317,15 @@ function dashboard() {
   });
 }
 
+function totals(name, rows) {
+  const sum = list => euro(list.reduce((total, r) => total + cost(r), 0));
+  const item = (label, list) => h("div", {}, h("dt", {}, label), h("dd", {}, sum(list)));
+  const types = name === "pagamenti" ? PAY_TYPES.map(t => [t, rows.filter(r => r.tipo === t)])
+    .filter(([t, list]) => t !== "acquisto" || list.length) : [];
+  return h("div", { className: "card", role: "status" }, h("dl", { className: "costs plain" },
+    types.map(([t, list]) => item(t[0].toUpperCase() + t.slice(1), list)), item("Totale spesa", rows)));
+}
+
 function filterBar(name, rows) {
   const f = filters[name];
   const years = [...new Set([TODAY.slice(0, 4), ...data[name].map(r => r.data.slice(0, 4))])].sort().reverse();
@@ -329,7 +339,7 @@ function filterBar(name, rows) {
     h("div", { className: "filters" },
       select("auto", "Auto", data.auto.map(a => [String(a.id), ENTITIES.auto.head(a)])),
       select("anno", "Anno", years.map(y => [y, y]))),
-    h("div", { className: "card d", role: "status" }, `Totale spesa: ${euro(rows.reduce((sum, r) => sum + cost(r), 0))}`));
+    totals(name, rows));
 }
 
 function list(name) {

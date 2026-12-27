@@ -25,6 +25,7 @@ input[type=checkbox]{width:24px;min-height:24px}
 .card.altro{background:light-dark(#eee9f8,#2c2740)}
 .card.bollo{background:light-dark(#e2f4e6,#1d3526)}
 .card.assicurazione{background:light-dark(#fde8ee,#3d242c)}
+.card.acquisto{background:light-dark(#e9ecef,#29313a)}
 .card.revisione{background:light-dark(#dff3f1,#193634)}
 .link{display:block;width:100%;background:none;border:0;padding:4px 0;min-height:44px;text-align:left;cursor:pointer}
 .due .link{border-top:3px solid;padding-top:4px}
@@ -65,7 +66,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.2.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.3.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -105,6 +106,7 @@ const nextTax = s => {
 
 const FUELS = ["benzina", "gasolio", "gpl", "metano", "hybrid", "full electric"];
 const TYPES = ["bollo", "assicurazione", "revisione"];
+const PAY_TYPES = [...TYPES, "acquisto"];
 const KINDS = ["Cambio olio", "Pneumatici", "Altro"];
 const filters = { interventi: { auto: "", anno: "" }, pagamenti: { auto: "", anno: "" } };
 const cost = r => r.importo ?? (Number(r.ricambi) + Number(r.manodopera) + Number(r.altri_costi));
@@ -169,7 +171,7 @@ const ENTITIES = {
     title: "Pagamenti", add: "Registra pagamento", order: "data.desc,id.desc",
     fields: [
       ["auto_id", "Auto", { car: true }], ["data", "Data", past],
-      ["tipo", "Tipologia", { options: TYPES }], ["importo", "Importo (€)", { ...money, required: true }]
+      ["tipo", "Tipologia", { options: PAY_TYPES }], ["importo", "Importo (€)", { ...money, required: true }]
     ],
     head: r => `${carName(r.auto_id)}, ${r.tipo}`,
     info: r => [`${itDate(r.data)}, ${euro(r.importo)}`]
@@ -378,11 +380,12 @@ function edit(name, row) {
     const sync = () => {
       const tipo = by.tipo.value, manual = tipo === "assicurazione";
       const car = data.auto.find(a => a.id === Number(by.auto_id.value));
+      box.hidden = tipo === "acquisto";
       next.readOnly = !manual;
       next.required = manual;
       next.min = manual ? by.data.value : "";
       caption.textContent = `Nuova scadenza ${tipo}`;
-      next.value = manual ? "" : tipo === "bollo" ? (car.bollo ? nextTax(car.bollo) : "")
+      next.value = manual || box.hidden ? "" : tipo === "bollo" ? (car.bollo ? nextTax(car.bollo) : "")
         : by.data.value ? nextRevision(by.data.value) : "";
     };
     by.tipo.onchange = by.auto_id.onchange = sync;

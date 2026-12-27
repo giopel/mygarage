@@ -17,6 +17,7 @@ h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
 #who{display:block;color:var(--mut);font-size:.85rem;overflow-wrap:anywhere}
 .row,.acts{display:flex;gap:8px;flex-wrap:wrap}
 .ver{align-self:center}
+.forgot{display:block;margin:8px auto 0;background:none;border:0;min-height:44px;padding:0 8px;color:var(--mut);font-size:.85rem;text-decoration:underline;cursor:pointer}
 input[type=checkbox]{width:24px;min-height:24px}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .filters label{flex:1;margin:0}
@@ -67,7 +68,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.3.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.4.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -474,19 +475,31 @@ function auth() {
   const [passBox, pass] = field("Password (almeno 8 caratteri)", { type: "password", name: "password", autocomplete: "current-password", minLength: 8 });
   const error = h("p", { className: "bad", role: "alert" });
   const signIn = h("button", { className: "btn", value: "in" }, "Accedi");
-  const signUp = h("button", { className: "btn sec", value: "up" }, "Crea account");
+  const forgot = h("button", { type: "button", className: "forgot" }, "Password dimenticata?");
   const form = h("form", { className: "auth card" }, h("h2", {}, "Accedi"), emailBox, passBox, error,
-    h("div", { className: "acts" }, signIn, signUp));
+    h("div", { className: "acts" }, signIn), forgot);
+
+  forgot.onclick = async () => {
+    error.textContent = "";
+    if (!email.reportValidity()) return;
+    forgot.disabled = true;
+    try {
+      await authCall("/request-password-reset", { email: email.value.trim(), redirectTo: location.origin + location.pathname });
+      $("status").textContent = "Se l’indirizzo è registrato, riceverai un’email con il link (valido 1 ora).";
+    } catch (e) {
+      error.textContent = e.message;
+    }
+    forgot.disabled = false;
+  };
 
   form.onsubmit = async ev => {
     ev.preventDefault();
-    const create = ev.submitter === signUp;
-    signIn.disabled = signUp.disabled = true;
+    signIn.disabled = true;
     error.textContent = "";
     $("status").textContent = "Verifica in corso…";
     try {
       const credentials = { email: email.value.trim(), password: pass.value };
-      await authCall(create ? "/sign-up/email" : "/sign-in/email", create ? { ...credentials, name: credentials.email } : credentials);
+      await authCall("/sign-in/email", credentials);
       if (!await renewSession()) throw new Error("Il browser ha bloccato il cookie di sessione.");
       store("localStorage", "mg-user", credentials.email);
       if (window.PasswordCredential) navigator.credentials.store(new PasswordCredential({ id: credentials.email, password: pass.value })).catch(() => {});
@@ -494,13 +507,50 @@ function auth() {
     } catch (e) {
       $("status").textContent = "";
       error.textContent = e.message;
-      signIn.disabled = signUp.disabled = false;
+      signIn.disabled = false;
+    }
+  };
+  $("main").replaceChildren(form);
+}
+
+function resetPassword(token) {
+  const field = label => {
+    const input = h("input", { type: "password", required: true, minLength: 8, autocomplete: "new-password" });
+    return [h("label", {}, label, input), input];
+  };
+  const [passBox, pass] = field("Nuova password (almeno 8 caratteri)");
+  const [againBox, again] = field("Ripeti password");
+  const error = h("p", { className: "bad", role: "alert" });
+  const save = h("button", { className: "btn" }, "Salva password");
+  const form = h("form", { className: "auth card" }, h("h2", {}, "Nuova password"), passBox, againBox, error,
+    h("div", { className: "acts" }, save));
+  pass.oninput = again.oninput = () => again.setCustomValidity(again.value === pass.value ? "" : "Le password non coincidono");
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    save.disabled = true;
+    error.textContent = "";
+    try {
+      await authCall("/reset-password", { newPassword: pass.value, token });
+      auth();
+      $("status").textContent = "Password aggiornata: ora puoi accedere.";
+    } catch (e) {
+      error.textContent = e.message;
+      save.disabled = false;
     }
   };
   $("main").replaceChildren(form);
 }
 
 async function boot() {
+  const params = new URLSearchParams(location.search);
+  const resetToken = params.get("token");
+  if (resetToken || params.has("error")) {
+    history.replaceState(null, "", location.pathname);
+    if (resetToken) return resetPassword(resetToken);
+    auth();
+    $("status").textContent = "Link non valido o scaduto: richiedine uno nuovo.";
+    return;
+  }
   $("status").textContent = "Caricamento…";
   try {
     const active = await renewSession();

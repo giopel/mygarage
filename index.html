@@ -25,7 +25,7 @@ h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
 .forgot{display:block;margin:8px auto 0;background:none;border:0;min-height:44px;padding:0 8px;color:var(--mut);font-size:.85rem;text-decoration:underline;cursor:pointer}
 input[type=checkbox]{width:24px;min-height:24px}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-.filters label{flex:1;margin:0}
+.filters label{flex:1 1 8rem;margin:0}
 .card.olio{background:light-dark(#fff3d6,#3a321c)}
 .card.pneumatici{background:light-dark(#e3f0fc,#1c2f42)}
 .card.altro{background:light-dark(#eee9f8,#2c2740)}
@@ -73,7 +73,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.6.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.7.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -116,7 +116,7 @@ const FUELS = ["benzina", "gasolio", "gpl", "metano", "hybrid", "full electric"]
 const TYPES = ["bollo", "assicurazione", "revisione"];
 const PAY_TYPES = [...TYPES, "acquisto"];
 const KINDS = ["Cambio olio", "Pneumatici", "Altro"];
-const filters = { interventi: { auto: "", anno: "" }, pagamenti: { auto: "", anno: "" } };
+const filters = { interventi: { auto: "", anno: "", tipo: "" }, pagamenti: { auto: "", anno: "", tipo: "" } };
 const cost = r => r.importo ?? (Number(r.ricambi) + Number(r.manodopera) + Number(r.altri_costi));
 const EURO_CLASSES = ["", ...Array.from({ length: 7 }, (_, i) => `Euro ${i}`)];
 const specs = r => [r.km_attuali !== null && `${num(r.km_attuali)} km`, r.classe_euro, r.pneumatici && `Pneumatici ${r.pneumatici}`].filter(Boolean).join(", ");
@@ -277,7 +277,7 @@ const target = () => view === "dashboard" || !data.auto.length ? "auto" : view;
 const line = (cls, content) => h("span", { className: cls }, content);
 
 function open(section, car) {
-  filters[section] = { auto: String(car.id), anno: TODAY.slice(0, 4) };
+  filters[section] = { auto: String(car.id), anno: TODAY.slice(0, 4), tipo: "" };
   view = section;
   render();
   $(`f-auto`).focus();
@@ -338,7 +338,8 @@ function filterBar(name, rows) {
   return h("div", {},
     h("div", { className: "filters" },
       select("auto", "Auto", data.auto.map(a => [String(a.id), ENTITIES.auto.head(a)])),
-      select("anno", "Anno", years.map(y => [y, y]))),
+      select("anno", "Anno", years.map(y => [y, y])),
+      select("tipo", "Tipologia", (name === "pagamenti" ? PAY_TYPES : KINDS).map(t => [t, t[0].toUpperCase() + t.slice(1)]))),
     totals(name, rows));
 }
 
@@ -346,7 +347,7 @@ function list(name) {
   const e = ENTITIES[name], f = filters[name];
   if (name !== "auto" && !data.auto.length) return empty("Prima serve almeno un’auto. Tocca + per aggiungerla.");
   if (f && !data.auto.some(a => String(a.id) === f.auto)) f.auto = "";
-  const rows = f ? data[name].filter(r => (!f.auto || r.auto_id === Number(f.auto)) && (!f.anno || r.data.startsWith(f.anno))) : data[name];
+  const rows = f ? data[name].filter(r => (!f.auto || r.auto_id === Number(f.auto)) && (!f.anno || r.data.startsWith(f.anno)) && (!f.tipo || (r.tipologia ?? r.tipo) === f.tipo)) : data[name];
   const cards = rows.map(r => h("button", { type: "button", className: `card ${(r.tipologia ?? r.tipo ?? "").split(" ").pop().toLowerCase()}`, onclick: () => edit(name, r) },
     line("d", e.head(r)), e.info(r).filter(Boolean).map(t => line("t", t))));
   const none = !rows.length && empty(data[name].length ? "Nessun risultato con questi filtri." : `Nessun elemento in ${e.title}. Tocca + per aggiungerne uno.`);

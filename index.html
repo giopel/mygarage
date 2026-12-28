@@ -63,6 +63,11 @@ button.fab{position:fixed;right:16px;bottom:calc(72px + env(safe-area-inset-bott
 .forgot{display:block;margin:8px auto 0;width:fit-content;background:none;border:0;min-height:44px;padding:10px 8px;color:var(--mut);font-size:.85rem;text-decoration:underline}
 .info:not(:empty){border-left:3px solid var(--ac);padding:2px 10px;margin-top:8px;font-size:.9rem}
 .info p{margin:4px 0}
+section{border-top:1px solid var(--line);margin-top:16px}
+section .actions{justify-content:start;flex-wrap:wrap;margin:8px 0}
+dialog section .actions button{flex:0 0 auto}
+.season th:first-child{width:56%}
+.season .muted{font-weight:400;font-size:.8rem}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -171,7 +176,7 @@ Set the \`cycles\` parameter to \`"ref"\` to resolve cyclical schemas with defs.
 const NEON_AUTH_URL = 'https://ep-odd-cloud-bhb79vg5.neonauth.c-10.eu-central-1.aws.neon.tech/neondb/auth';
 const NEON_DATA_URL = 'https://ep-odd-cloud-bhb79vg5.apirest.c-10.eu-central-1.aws.neon.tech/neondb/rest/v1';
 
-const APP_VERSION = '1.4.0'; // aggiorna a ogni modifica
+const APP_VERSION = '1.5.0'; // aggiorna a ogni modifica
 const $ = id => document.getElementById(id);
 $('version').textContent = `v${APP_VERSION}`;
 // Solo textContent/append: nessun innerHTML con dati utente (XSS)
@@ -217,13 +222,14 @@ const validate = (table, v, row) => {
   }
   if (table === 'giornate' && !v.selvatico_id && (v.recuperati > 0 || v.persi > 0)) e.selvatico_id = 'Scegli il selvatico oppure metti 0 nei capi.';
   if (table === 'annate' && v.data_fine && v.data_fine < v.data_inizio) e.data_fine = 'La fine non può precedere l’inizio.';
-  if (table === 'limiti' && v.data_fine && v.data_fine < v.data_inizio) e.data_fine = 'La fine non può precedere l’inizio.';
+  if (table === 'periodi' && v.data_fine && v.data_fine < v.data_inizio) e.data_fine = 'La fine non può precedere l’inizio.';
   return e;
 };
 
 /* ---- definizione entità ---- */
 const F = (k, label, type = 'text', extra = {}) => ({ k, label, type, required: true, ...extra });
 const speciesName = id => db.selvatici.find(s => s.id === id)?.nome ?? '?';
+const periodsOf = l => db.periodi.filter(p => p.limite_id === l.id).sort((a, b) => a.data_inizio.localeCompare(b.data_inizio));
 const isAmmo = v => v.tipologia === 'cartucce';
 const AMMO = ['marca', 'modello', 'piombo', 'grammatura'];
 const ENTITIES = {
@@ -242,12 +248,14 @@ const ENTITIES = {
     sub: r => `${r.negozio}, ${r.tipologia}, quantità ${r.qta}, unitario ${euro(r.costo / r.qta)}` },
   selvatici: { title: 'Selvatici', add: 'Aggiungi selvatico', empty: 'Aggiungi il primo selvatico per poterlo scegliere nel diario.',
     fields: [F('nome', 'Nome')], main: r => r.nome },
-  limiti: { title: 'Selvatici e limiti', add: 'Aggiungi limite',
+  limiti: { title: 'Selvatici e limiti', add: 'Aggiungi selvatico',
     fields: [F('selvatico_id', 'Selvatico', 'species'),
-      F('max_giorno', 'Abbattimenti giornalieri (vuoto = senza limite)', 'number', { required: false, min: 0, step: 1 }),
-      F('max_anno', 'Abbattimenti annuali (vuoto = senza limite)', 'number', { required: false, min: 0, step: 1 }),
-      F('data_inizio', 'Inizio periodo venatorio', 'date'), F('data_fine', 'Fine periodo venatorio', 'date')],
+      F('max_anno', 'Abbattimenti annuali (vuoto = senza limite)', 'number', { required: false, min: 0, step: 1 })],
     main: r => speciesName(r.selvatico_id) },
+  periodi: { title: 'Periodi venatori', add: 'Aggiungi periodo',
+    fields: [F('data_inizio', 'Data inizio', 'date'), F('data_fine', 'Data fine', 'date'),
+      F('max_giorno', 'Abbattimenti giornalieri (vuoto = senza limite)', 'number', { required: false, min: 0, step: 1 })],
+    main: r => `periodo dal ${fmtDate(r.data_inizio)} al ${fmtDate(r.data_fine)}` },
   annate: { title: 'Annate', add: 'Aggiungi annata', empty: 'Crea un’annata per filtrare diario e dashboard.',
     fields: [F('descrizione', 'Descrizione'), F('data_inizio', 'Data inizio', 'date'), F('data_fine', 'Data fine', 'date')],
     main: r => r.descrizione, sub: r => `dal ${fmtDate(r.data_inizio)} al ${fmtDate(r.data_fine)}` }
@@ -255,12 +263,12 @@ const ENTITIES = {
 
 /* ---- stato e dati ---- */
 let sb, userId = null, tab = 'dash', seasonId = null;
-let db = { giornate: [], acquisti: [], selvatici: [], annate: [], limiti: [] };
+let db = { giornate: [], acquisti: [], selvatici: [], annate: [], limiti: [], periodi: [] };
 
 const errText = e => {
   if (!navigator.onLine || /fetch|network|abort|timeout/i.test(e.message)) return 'Connessione assente o lenta. Controlla la rete e riprova.';
   return { '23503': 'Voce collegata ad altri dati: non può essere eliminata.', '23505': 'Voce già presente.',
-    '23P01': 'Le date si sovrappongono a un’altra annata.' }[e.code] || e.message;
+    '23P01': 'Le date si sovrappongono a un periodo o un’annata già presente.' }[e.code] || e.message;
 };
 const check = ({ data, error }) => { if (error) throw error; return data; };
 
@@ -388,57 +396,82 @@ function showDays(sp, sid = 0, back) {
 function showLimits(annata) {
   const list = db.limiti.filter(l => l.annata_id === annata.id).sort((a, b) => speciesName(a.selvatico_id).localeCompare(speciesName(b.selvatico_id)));
   const back = () => showLimits(annata);
-  const preset = { annata_id: annata.id, data_inizio: annata.data_inizio, data_fine: annata.data_fine };
-  openDetail(`Limiti ${annata.descrizione}`, h('div', {},
-    h('button', { type: 'button', class: 'primary', onclick: () => openForm('limiti', null, preset, back) }, 'Aggiungi selvatico'),
-    !list.length ? h('p', { class: 'muted' }, 'Nessun limite impostato per questa annata.') : h('ul', {}, list.map(l => h('li', { class: 'plain' },
-      h('div', {}, h('strong', {}, speciesName(l.selvatico_id)),
-        h('div', { class: 'muted' }, `Al giorno: ${l.max_giorno ?? 'senza limite'}, annuali: ${l.max_anno ?? 'senza limite'}`),
-        h('div', { class: 'muted' }, `dal ${fmtDate(l.data_inizio)} al ${fmtDate(l.data_fine)}`)),
+  const button = (text, onclick, label) => h('button', { type: 'button', 'aria-label': label, onclick }, text);
+  const species = l => {
+    const preset = { limite_id: l.id, data_inizio: annata.data_inizio, data_fine: annata.data_fine };
+    const name = speciesName(l.selvatico_id);
+    return h('section', {},
+      h('h3', {}, name),
+      h('p', { class: 'muted' }, `Abbattimenti annuali: ${l.max_anno ?? 'senza limite'}`),
       h('div', { class: 'actions' },
-        h('button', { type: 'button', onclick: () => openForm('limiti', l, preset, back) }, 'Modifica'),
-        h('button', { type: 'button', onclick: e => remove('limiti', l, e.target, back) }, 'Elimina')))))));
+        button('Modifica', () => openForm('limiti', l, { annata_id: annata.id }, back), `Modifica ${name}`),
+        button('Elimina', e => remove('limiti', l, e.target, back), `Elimina ${name}`),
+        button('+ Periodo', () => openForm('periodi', null, preset, back), `Aggiungi periodo per ${name}`)),
+      h('ul', {}, periodsOf(l).map(p => h('li', { class: 'plain' },
+        h('div', {}, h('strong', {}, `${fmtDate(p.data_inizio)} – ${fmtDate(p.data_fine)}`),
+          h('div', { class: 'muted' }, `Al giorno: ${p.max_giorno ?? 'senza limite'}`)),
+        h('div', { class: 'actions' },
+          button('Modifica', () => openForm('periodi', p, preset, back), `Modifica periodo di ${name}`),
+          button('Elimina', e => remove('periodi', p, e.target, back), `Elimina periodo di ${name}`))))));
+  };
+  openDetail(`Limiti ${annata.descrizione}`, h('div', {},
+    h('button', { type: 'button', class: 'primary', onclick: () => openForm('limiti', null, { annata_id: annata.id }, back) }, 'Aggiungi selvatico'),
+    list.length ? list.map(species) : h('p', { class: 'muted' }, 'Nessun limite impostato per questa annata.')));
 }
 
-// Riepilogo annata: limiti, periodo e abbattuti (solo recuperati) per selvatico
+// Riepilogo annata: periodi, limiti e abbattuti (solo recuperati) per selvatico
 function showSeason(annata) {
   const days = inSeason(db.giornate, annata);
   const limits = db.limiti.filter(l => l.annata_id === annata.id);
   const ids = new Set([...limits.map(l => l.selvatico_id), ...days.filter(r => r.recuperati > 0).map(r => r.selvatico_id)]);
   const rows = [...ids].sort((a, b) => speciesName(a).localeCompare(speciesName(b))).map(id => {
     const l = limits.find(x => x.selvatico_id === id);
+    const periods = l ? periodsOf(l) : [];
     const done = days.reduce((t, r) => r.selvatico_id === id ? t + r.recuperati : t, 0);
     return h('tr', {},
       h('th', { scope: 'row' }, speciesName(id),
-        h('div', { class: 'muted' }, l ? `${fmtDate(l.data_inizio)} – ${fmtDate(l.data_fine)}` : 'periodo non impostato')),
-      h('td', {}, String(l?.max_giorno ?? '–')), h('td', {}, String(l?.max_anno ?? '–')),
+        periods.length ? periods.map(p => h('div', { class: 'muted' },
+          `${fmtDate(p.data_inizio)} – ${fmtDate(p.data_fine)}: ${p.max_giorno ?? 'senza limite'} al giorno`))
+          : h('div', { class: 'muted' }, 'periodi non impostati')),
+      h('td', {}, String(l?.max_anno ?? '–')),
       h('td', { class: l?.max_anno != null && done > l.max_anno ? 'error' : null }, String(done)));
   });
   openDetail(`Annata ${annata.descrizione}`, rows.length
-    ? h('table', { class: 'days' },
-        h('thead', {}, h('tr', {}, ['Selvatico e periodo', 'Max giorno', 'Max annata', 'Abbattuti'].map(t => h('th', { scope: 'col' }, t)))),
+    ? h('table', { class: 'days season' },
+        h('thead', {}, h('tr', {}, ['Selvatico e periodi', 'Max annata', 'Abbattuti'].map(t => h('th', { scope: 'col' }, t)))),
         h('tbody', {}, rows))
     : h('p', { class: 'muted' }, 'Nessun limite né abbattimento in questa annata.'));
 }
 
-// Riquadro sotto il selvatico nel diario: limiti, abbattuti (solo recuperati) e residuo
+// Riquadro sotto il selvatico nel diario: periodo, limiti, abbattuti (solo recuperati) e residuo
 function limitInfo({ data, selvatico_id, recuperati }, rowId) {
   if (!data || !selvatico_id) return [];
   const annata = db.annate.find(a => inSeason([{ data }], a).length);
   if (!annata) return [h('p', {}, 'La data non ricade in nessuna annata.')];
   const lim = db.limiti.find(l => l.annata_id === annata.id && l.selvatico_id === selvatico_id);
+  const periods = lim ? periodsOf(lim) : [];
+  const period = periods.find(p => data >= p.data_inizio && data <= p.data_fine);
   const others = inSeason(db.giornate, annata).filter(r => r.selvatico_id === selvatico_id && r.id !== rowId);
   const now = recuperati || 0;
   const total = list => list.reduce((t, r) => t + r.recuperati, now);
   const line = (label, done, max) => h('p', { class: max != null && done > max ? 'error' : null },
     max == null ? `${label}: abbattuti ${done}, senza limite`
       : `${label}: limite ${max}, abbattuti ${done}, ${done > max ? `superato di ${done - max}` : `restano ${max - done}`}`);
+  let warning = null;
+  if (!lim) warning = 'Nessun limite impostato per questo selvatico nell’annata.';
+  else if (!periods.length) warning = 'Nessun periodo venatorio impostato per questo selvatico.';
+  else if (!period) {
+    const next = periods.find(p => p.data_inizio > data);
+    const last = [...periods].reverse().find(p => p.data_fine < data);
+    warning = 'Attenzione: data fuori dal periodo venatorio.'
+      + (last ? ` Ultimo periodo chiuso il ${fmtDate(last.data_fine)}.` : '')
+      + (next ? ` Il prossimo inizia il ${fmtDate(next.data_inizio)}.` : '');
+  }
   return [
-    line('Giorno', total(others.filter(r => r.data === data)), lim?.max_giorno),
+    period && h('p', {}, `Periodo: ${fmtDate(period.data_inizio)} – ${fmtDate(period.data_fine)}`),
+    line('Giorno', total(others.filter(r => r.data === data)), period?.max_giorno),
     line('Annata', total(others), lim?.max_anno),
-    !lim && h('p', { class: 'muted' }, 'Nessun limite impostato per questo selvatico nell’annata.'),
-    lim && data > lim.data_fine && h('p', { class: 'error' }, `Attenzione: periodo venatorio chiuso il ${fmtDate(lim.data_fine)}.`),
-    lim && data < lim.data_inizio && h('p', { class: 'error' }, `Attenzione: il periodo venatorio inizia il ${fmtDate(lim.data_inizio)}.`)
+    warning && h('p', { class: 'error' }, warning)
   ].filter(Boolean);
 }
 
@@ -557,7 +590,7 @@ function openForm(table, row, preset = {}, after) {
       v[f.k] = s === '' ? null : f.type === 'number' || f.type === 'species' ? Number(s) : s;
       inputs[f.k].removeAttribute('aria-invalid');
     }
-    if (preset.annata_id) v.annata_id = preset.annata_id;
+    for (const k of ['annata_id', 'limite_id']) if (preset[k]) v[k] = preset[k];
     const errors = validate(table, v, row), [bad] = Object.keys(errors);
     if (bad) { err.textContent = errors[bad]; inputs[bad].setAttribute('aria-invalid', 'true'); inputs[bad].focus(); return; }
     if (table === 'acquisti') {
@@ -680,7 +713,7 @@ else {
       let justLogged;
       try { justLogged = sessionStorage.getItem('hd-login'); sessionStorage.removeItem('hd-login'); } catch {}
       if (!id) {
-        db = { giornate: [], acquisti: [], selvatici: [], annate: [], limiti: [] }; seasonId = null; showLogin();
+        db = { giornate: [], acquisti: [], selvatici: [], annate: [], limiti: [], periodi: [] }; seasonId = null; showLogin();
         if (justLogged) $('status').textContent = 'Il browser ha bloccato il cookie di sessione: consenti i cookie per questo sito e riprova.';
         return;
       }

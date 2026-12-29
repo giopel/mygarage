@@ -17,6 +17,12 @@ h1{font-size:1.5rem;margin:0;font-weight:600;letter-spacing:-.01em}
 #who{display:block;color:var(--mut);font-size:.85rem;overflow-wrap:anywhere}
 .row,.acts{display:flex;gap:8px;flex-wrap:wrap}
 .ver{align-self:center}
+.kv{width:100%;border-collapse:collapse;margin-top:8px;font-size:.9rem}
+.kv tr{border-top:1px solid var(--line)}
+.kv th{text-align:left;font-weight:400;color:var(--mut);padding:6px 12px 6px 0}
+.kv td{text-align:right;padding:6px 0;overflow-wrap:anywhere}
+.ghost.small{display:block;margin:8px 0 0 auto;min-height:32px;padding:2px 10px;font-size:.8rem}
+.ghost.icon{flex:none;width:44px;padding:0;font-size:1.25rem}
 .title{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
 .right{display:block;margin:8px 0 0 auto}
 summary{cursor:pointer;padding:10px 0;min-height:44px}
@@ -76,7 +82,7 @@ h2{margin:0 0 4px;font-size:1.2rem}
 </head>
 <body>
 <div class="app">
-<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.8.1</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
+<header><div><h1>MyGarage</h1><span id="who"></span></div><div class="row"><span class="t ver">v2.9.0</span><button class="ghost" id="theme" type="button" aria-label="Cambia tema">Tema</button><button class="ghost" id="logout" type="button" hidden>Esci</button></div></header>
 <div id="status" class="banner" role="status" aria-live="polite"></div>
 <main id="main"></main>
 </div>
@@ -122,7 +128,7 @@ const KINDS = ["Cambio olio", "Pneumatici", "Altro"];
 const filters = { interventi: { auto: "", anno: "", tipo: "" }, pagamenti: { auto: "", anno: "", tipo: "" } };
 const cost = r => r.importo ?? (Number(r.ricambi) + Number(r.manodopera) + Number(r.altri_costi));
 const EURO_CLASSES = ["", ...Array.from({ length: 7 }, (_, i) => `Euro ${i}`)];
-const specs = r => [r.km_attuali !== null && `${num(r.km_attuali)} km`, r.classe_euro, r.pneumatici && `Pneumatici ${r.pneumatici}`].filter(Boolean).join(", ");
+
 const money = { type: "number", min: 0, step: "0.01" };
 const past = { type: "date", max: TODAY, required: true };
 const due = { type: "date" };
@@ -151,16 +157,7 @@ const ENTITIES = {
       ["km_olio_intervallo", "Km intervallo cambio olio", { type: "number", min: 1, max: 200000, step: 1 }]
     ],
     head: r => `${r.marca} ${r.modello}${r.targa ? ` (${r.targa})` : ""}`,
-    info: r => [
-      [r.alimentazione, r.cilindrata !== null && `${num(r.cilindrata)} cc`, r.kw !== null && `${num(r.kw)} kW`].filter(Boolean).join(", "),
-      specs(r),
-      r.data_immatricolazione && `Immatricolata il ${itDate(r.data_immatricolazione)}`,
-      r.compagnia && `Assicurazione: ${r.compagnia}`,
-      r.polizza_sospesa && `Polizza sospesa: ${r.note_sospensione}`,
-      r.km_olio_intervallo !== null && `Cambio olio ogni ${num(r.km_olio_intervallo)} km`,
-      r.anno !== null && `Anno di acquisto ${r.anno}`,
-      r.prezzo !== null && `Prezzo di acquisto ${euro(r.prezzo)}`
-    ]
+
   },
   interventi: {
     title: "Interventi", add: "Registra intervento", order: "data.desc,id.desc",
@@ -286,6 +283,28 @@ function open(section, car) {
   $(`f-auto`).focus();
 }
 
+const table = rows => h("table", { className: "kv" }, h("tbody", {}, rows
+  .filter(([, value]) => value !== null && value !== false && value !== "")
+  .map(([label, value]) => h("tr", {}, h("th", { scope: "row" }, label), h("td", {}, value)))));
+
+const carRows = r => [
+  ["Alimentazione", r.alimentazione],
+  ["Cilindrata", r.cilindrata !== null && `${num(r.cilindrata)} cc`],
+  ["Potenza", r.kw !== null && `${num(r.kw)} kW`],
+  ["Classe emissioni", r.classe_euro],
+  ["Pneumatici", r.pneumatici],
+  ["Km attuali", r.km_attuali !== null && `${num(r.km_attuali)} km`],
+  ["Intervallo cambio olio", r.km_olio_intervallo !== null && `${num(r.km_olio_intervallo)} km`],
+  ["Immatricolazione", r.data_immatricolazione && itDate(r.data_immatricolazione)],
+  ["Anno di acquisto", r.anno],
+  ["Prezzo di acquisto", r.prezzo !== null && euro(r.prezzo)],
+  ["Scadenza bollo", r.bollo && itDate(r.bollo)],
+  ["Scadenza revisione", r.revisione && itDate(r.revisione)],
+  ["Scadenza assicurazione", r.assicurazione && itDate(r.assicurazione)],
+  ["Compagnia", r.compagnia],
+  ["Polizza sospesa", r.polizza_sospesa && r.note_sospensione]
+];
+
 function expenses(car, done) {
   const sum = rows => rows.reduce((total, r) => total + cost(r), 0);
   const paid = data.pagamenti.filter(p => p.auto_id === car.id);
@@ -293,10 +312,8 @@ function expenses(car, done) {
   const workshop = sum(done);
   const other = sum(paid.filter(p => p.tipo !== "acquisto"));
   const years = car.anno === null ? null : Number(TODAY.slice(0, 4)) - car.anno;
-  const item = (label, value) => h("div", {}, h("dt", {}, label), h("dd", {}, euro(value)));
-  return h("dl", { className: "costs" },
-    item("Acquisto", purchase), item("Interventi", workshop), item("Pagamenti", other),
-    item(years === null ? "Totale" : `Totale in ${years} ${years === 1 ? "anno" : "anni"} (dal ${car.anno})`, purchase + workshop + other));
+  return table([["Acquisto", euro(purchase)], ["Interventi", euro(workshop)], ["Pagamenti", euro(other)],
+    [years === null ? "Totale" : `Totale in ${years} ${years === 1 ? "anno" : "anni"} (dal ${car.anno})`, euro(purchase + workshop + other)]]);
 }
 
 function dashboard() {
@@ -304,25 +321,31 @@ function dashboard() {
   return data.auto.map(car => {
     const done = data.interventi.filter(i => i.auto_id === car.id);
     const current = Math.max(car.km_attuali ?? 0, ...done.map(i => i.km ?? 0));
-    const driven = (km, limit) => {
+    const withKm = kind => done.find(i => i.tipologia === kind && i.km !== null);
+    const when = i => i ? `${i.km === null ? "" : `${num(i.km)} km, `}${itDate(i.data)}` : "Nessun dato";
+    const driven = (i, limit) => {
+      if (!i) return null;
+      const km = current - i.km;
       const [cls, note] = !limit ? ["", ""] : km > limit ? ["bad", " (oltre il limite)"]
         : km >= limit * 0.9 ? ["warn", " (quasi al limite)"] : ["", ""];
-      return h("strong", { className: cls }, `Percorsi da allora: ${num(km)} km${note}`);
+      return h("strong", { className: cls }, `${num(km)} km${note}`);
     };
-    const row = (label, i, limit) => h("button", { type: "button", className: "link t", onclick: () => open("interventi", car) },
-      !i ? `${label}: nessun dato` : `${label}: ${i.km === null ? "" : `${num(i.km)} km, `}il ${itDate(i.data)}`,
-      limit !== undefined && i ? driven(current - i.km, limit) : null);
-    const withKm = kind => done.find(i => i.tipologia === kind && i.km !== null);
+    const oil = withKm("Cambio olio"), tyres = withKm("Pneumatici");
     return h("div", { className: "card" },
-      h("div", { className: "title" }, line("d", ENTITIES.auto.head(car)),
-        h("button", { type: "button", className: "ghost", ariaLabel: `Modifica ${ENTITIES.auto.head(car)}`, onclick: () => edit("auto", car) }, "Modifica")),
+      line("d", ENTITIES.auto.head(car)),
       h("div", { className: "due" }, TYPES.map(t => deadline(t[0].toUpperCase() + t.slice(1), car[t],
         t === "assicurazione" && car.polizza_sospesa && car.note_sospensione, () => open("pagamenti", car)))),
       h("details", {}, h("summary", {}, "Dettagli"),
-        specs(car) && line("t", specs(car)),
-        row("Ultimo intervento", done[0]),
-        row("Ultimo cambio olio", withKm("Cambio olio"), car.km_olio_intervallo),
-        row("Ultimi pneumatici", withKm("Pneumatici"), 60000),
+        table([
+          ["Km attuali", car.km_attuali !== null && `${num(car.km_attuali)} km`],
+          ["Classe emissioni", car.classe_euro],
+          ["Pneumatici", car.pneumatici],
+          ["Ultimo intervento", when(done[0])],
+          ["Ultimo cambio olio", when(oil)],
+          ["Percorsi dal cambio olio", driven(oil, car.km_olio_intervallo)],
+          ["Ultimi pneumatici", when(tyres)],
+          ["Percorsi con gli pneumatici", driven(tyres, 60000)]
+        ]),
         expenses(car, done)));
   });
 }
@@ -358,11 +381,18 @@ function list(name) {
   if (name !== "auto" && !data.auto.length) return empty("Prima serve almeno un’auto. Tocca + per aggiungerla.");
   if (f && !data.auto.some(a => String(a.id) === f.auto)) f.auto = "";
   const rows = f ? data[name].filter(r => (!f.auto || r.auto_id === Number(f.auto)) && (!f.anno || r.data.startsWith(f.anno)) && (!f.tipo || (r.tipologia ?? r.tipo) === f.tipo)) : data[name];
-  const cards = rows.map(r => name === "auto" ? h("details", { className: "card" },
-    h("summary", { className: "d" }, e.head(r)),
-    e.info(r).filter(Boolean).map(t => line("t", t)),
-    h("button", { type: "button", className: "ghost right", onclick: () => edit(name, r) }, "Modifica")) : h("button", { type: "button", className: `card ${(r.tipologia ?? r.tipo ?? "").split(" ").pop().toLowerCase()}`, onclick: () => edit(name, r) },
-    line("d", e.head(r)), e.info(r).filter(Boolean).map(t => line("t", t))));
+  const card = r => {
+    const info = () => e.info(r).filter(Boolean).map(t => line("t", t));
+    const css = `card ${(r.tipologia ?? r.tipo ?? "").split(" ").pop().toLowerCase()}`;
+    if (name === "auto") return h("details", { className: "card" }, h("summary", { className: "d" }, e.head(r)), table(carRows(r)),
+      h("button", { type: "button", className: "ghost small", onclick: () => edit(name, r) }, "Modifica"));
+    if (name === "interventi") return h("div", { className: css },
+      h("div", { className: "title" }, line("d", e.head(r)),
+        h("button", { type: "button", className: "ghost icon", title: "Modifica", ariaLabel: `Modifica ${e.head(r)}`, onclick: () => edit(name, r) }, "✎")),
+      info());
+    return h("button", { type: "button", className: css, onclick: () => edit(name, r) }, line("d", e.head(r)), info());
+  };
+  const cards = rows.map(card);
   const none = !rows.length && empty(data[name].length ? "Nessun risultato con questi filtri." : `Nessun elemento in ${e.title}. Tocca + per aggiungerne uno.`);
   return [f && filterBar(name, rows), ...cards, none].filter(Boolean);
 }
